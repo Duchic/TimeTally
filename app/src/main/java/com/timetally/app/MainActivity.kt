@@ -15,8 +15,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -106,14 +104,14 @@ private fun TimeTallyApp() {
                     else edit = WorkSession(-1, task.id, System.currentTimeMillis() - 3_600_000,
                         System.currentTimeMillis(), "", BillingStatus.Unbilled, task.hourlyRateCents)
                 }
-            }) { Icon(Icons.Default.Add, if (tab == Tab.Tasks) "Add task" else "Add session", tint = blue) }
+            }) { Text("+", color = blue, fontSize = 25.sp) }
         }
     }, bottomBar = {
         Column {
             data.running?.let { running ->
                 Row(Modifier.fillMaxWidth().background(accent).padding(5.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { change { store.stop(System.currentTimeMillis()) } }) {
-                        Icon(Icons.Default.Pause, "Stop timer", tint = bg)
+                        Text("Ⅱ", color = bg, fontSize = 20.sp)
                     }
                     Text(data.tasks.firstOrNull { it.id == running.taskId }?.name ?: "Task", color = bg)
                     Spacer(Modifier.weight(1f))
@@ -123,10 +121,10 @@ private fun TimeTallyApp() {
             }
             NavigationBar(containerColor = panel) {
                 Tab.entries.forEach { item -> NavigationBarItem(tab == item, { tab = item },
-                    icon = { Icon(when (item) {
-                        Tab.Tasks -> Icons.Default.PlayArrow; Tab.Timeline -> Icons.Default.CalendarToday
-                        Tab.Reports -> Icons.Default.Assessment; Tab.Settings -> Icons.Default.Settings
-                    }, item.name) }, label = { Text(item.name) }) }
+                    icon = { Text(when (item) {
+                        Tab.Tasks -> "▶"; Tab.Timeline -> "▤"
+                        Tab.Reports -> "▥"; Tab.Settings -> "⚙"
+                    }, fontSize = 18.sp) }, label = { Text(item.name) }) }
             }
         }
     }) { padding ->
@@ -189,13 +187,13 @@ private fun TasksScreen(data: WorkSnapshot, now: Long, onToggle: (Long) -> Unit,
                 Row(Modifier.fillMaxWidth().clickable {
                     expanded = if (project.id in expanded) expanded - project.id else expanded + project.id
                 }.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Folder, null, tint = Color(project.color))
+                    Text("■", color = Color(project.color), fontSize = 20.sp)
                     Spacer(Modifier.width(12.dp)); Text(project.name)
                     Spacer(Modifier.weight(1f))
                     Text(duration(children.sumOf { tracked(it.id, data, now) }), color = muted)
                     Text(if (project.id in expanded) "  ▾" else "  ›", color = muted)
                     IconButton(onClick = { onEditProject(project) }) {
-                        Icon(Icons.Default.Edit, "Edit ${project.name}", tint = muted, modifier = Modifier.size(18.dp))
+                        Text("✎", color = muted, fontSize = 18.sp)
                     }
                 }
                 if (project.id in expanded) children.forEach { task ->
@@ -216,16 +214,14 @@ private fun TaskRow(task: WorkTask, data: WorkSnapshot, now: Long, onToggle: (Lo
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)
         .background(if (active) accent else panel, RoundedCornerShape(10.dp)).padding(end = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = { onToggle(task.id) }) { Icon(
-            if (active) Icons.Default.Pause else Icons.Default.PlayArrow,
-            if (active) "Stop ${task.name}" else "Start ${task.name}",
-            tint = if (active) bg else Color(task.color)) }
+        IconButton(onClick = { onToggle(task.id) }) {
+            Text(if (active) "Ⅱ" else "▶", color = if (active) bg else Color(task.color), fontSize = 18.sp)
+        }
         Text(task.name, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
             color = if (active) bg else Color.White)
         Text(duration(tracked(task.id, data, now)), color = if (active) bg else muted, fontSize = 12.sp)
         IconButton(onClick = { onEdit(task) }) {
-            Icon(Icons.Default.Edit, "Edit ${task.name}", tint = if (active) bg else muted,
-                modifier = Modifier.size(17.dp))
+            Text("✎", color = if (active) bg else muted, fontSize = 18.sp)
         }
     }
 }
@@ -343,7 +339,8 @@ private fun ReportsScreen(data: WorkSnapshot, onEdit: (WorkSession) -> Unit) {
             Row(Modifier.fillMaxWidth().padding(bottom = 5.dp).background(panel, RoundedCornerShape(10.dp))
                 .padding(7.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { excluded = if (groupKey in excluded) excluded - groupKey else excluded + groupKey }) {
-                    Icon(Icons.Default.CheckCircle, "Filter $name", tint = if (groupKey in excluded) muted else color)
+                    Text(if (groupKey in excluded) "○" else "✓",
+                        color = if (groupKey in excluded) muted else color, fontSize = 20.sp)
                 }
                 Row(Modifier.weight(1f).clickable {
                     if (groupKey.startsWith("project-")) {
@@ -439,7 +436,7 @@ private fun SessionRow(session: WorkSession, task: WorkTask, onEdit: (WorkSessio
             Text(session.description.ifBlank { "No description" }, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, fontSize = 13.sp)
         }
-        Icon(Icons.Default.CheckCircle, session.billingStatus.name, tint = statusColor, modifier = Modifier.size(18.dp))
+        Text("●", color = statusColor, fontSize = 18.sp)
         Spacer(Modifier.width(7.dp)); Text(duration(session.endMillis - session.startMillis))
     }
 }
@@ -535,9 +532,9 @@ private fun SettingsScreen(data: WorkSnapshot) {
 @Composable private fun PeriodPicker(title: String, previous: () -> Unit, next: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween) {
-        IconButton(onClick = previous) { Icon(Icons.Default.ChevronLeft, "Previous period") }
+        IconButton(onClick = previous) { Text("‹", fontSize = 25.sp) }
         Text(title, fontWeight = FontWeight.SemiBold)
-        IconButton(onClick = next) { Icon(Icons.Default.ChevronRight, "Next period") }
+        IconButton(onClick = next) { Text("›", fontSize = 25.sp) }
     }
 }
 private fun localDate(ms: Long): LocalDate = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalDate()

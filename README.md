@@ -2,9 +2,21 @@
 
 Android app starter for tracking time by task and project. The interface is in English and follows the approved Tasks / Timeline / Reports / Settings design.
 
-## Open and run
+## Build
 
-Open this folder in Android Studio, let Gradle sync, then run the `app` configuration on an Android emulator or device (Android 8.0 / API 26 or newer). Install Android SDK Platform 36 if prompted.
+Android Studio is optional. With a configured Android SDK, build the debug APK from PowerShell:
+
+```powershell
+.\gradlew.bat :app:assembleDebug
+```
+
+The APK is written to `app/build/outputs/apk/debug/app-debug.apk`. The app supports Android 8.0 / API 26 or newer. It compiles against SDK 37.0 and targets SDK 36.
+
+On this development machine, `local.properties` points to the SDK used by the earlier ChildTimer project. To use its offline dependency mirror, run:
+
+```powershell
+.\gradlew.bat :app:assembleDebug --offline --init-script .local-build/offline.init.gradle
+```
 
 ## Current scope
 

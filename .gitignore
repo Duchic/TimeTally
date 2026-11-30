@@ -3,6 +3,7 @@
 build/
 app/build/
 local.properties
+.local-build/
 *.iml
 .DS_Store
 
