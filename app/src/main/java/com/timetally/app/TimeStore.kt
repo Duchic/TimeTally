@@ -175,8 +175,7 @@ class TimeStore(context: Context, dbName: String = "timetally.db") :
         val preview = previewTimematorImport(current, csv)
         val pending = pendingTimematorEntries(current, csv)
         if (pending.isEmpty()) return preview
-        val colors = intArrayOf(0xFF369AF6.toInt(), 0xFFFF981C.toInt(),
-            0xFFC64BEB.toInt(), 0xFF77D397.toInt(), 0xFF5CDDD9.toInt())
+        val colors = timePalette
         val projectIds = current.projects.associate { it.name.trim().lowercase(Locale.ROOT) to it.id }
             .toMutableMap()
         val projectColors = current.projects.associate { it.id to it.color }.toMutableMap()

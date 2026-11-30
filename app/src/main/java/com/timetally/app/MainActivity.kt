@@ -53,7 +53,7 @@ private val purple = Color(0xFFC64BEB)
 private val blue = Color(0xFF369AF6)
 private val green = Color(0xFF77D397)
 private val muted = Color(0xFFADB0B8)
-private val palette = listOf(blue, orange, purple, green, accent)
+private val palette = timePalette.map(::Color)
 private enum class Tab { Tasks, Timeline, Reports, Settings }
 private enum class Period { Day, Week, Month, Year }
 private sealed interface DeleteTarget {
@@ -581,7 +581,7 @@ private fun AddDialog(mode: String, projects: List<Project>, dismiss: () -> Unit
     var rate by remember(mode, existingTask?.id) { mutableStateOf((existingTask?.hourlyRateCents?.div(100) ?: 0).toString()) }
     var projectId by remember(mode, existingTask?.id) { mutableStateOf(existingTask?.projectId) }
     var color by remember(mode, existingTask?.id, existingProject?.id) {
-        mutableStateOf(existingTask?.let { Color(it.color) } ?: existingProject?.let { Color(it.color) } ?: palette.first()) }
+        mutableStateOf(existingTask?.let { Color(it.color) } ?: existingProject?.let { Color(it.color) } ?: palette[7]) }
     AlertDialog(onDismissRequest = dismiss,
         title = { Text(if (existingTask != null || existingProject != null) "Edit $mode" else "New $mode") }, text = { Column(
         Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())) {
@@ -595,13 +595,17 @@ private fun AddDialog(mode: String, projects: List<Project>, dismiss: () -> Unit
                 label = { Text("Hourly rate (CZK)") }, singleLine = true)
         }
         Text("Color", color = muted, modifier = Modifier.padding(top = 12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            palette.forEach { choice -> Box(Modifier.size(36.dp)
-                .background(choice, CircleShape)
-                .border(2.dp, if (color == choice) Color.White else Color.Transparent, CircleShape)
-                .clickable { color = choice }, contentAlignment = Alignment.Center) {
-                if (color == choice) Text("✓", color = bg, fontWeight = FontWeight.Bold)
-            } }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            palette.chunked(6).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    row.forEach { choice -> Box(Modifier.size(32.dp)
+                        .background(choice, CircleShape)
+                        .border(2.dp, if (color == choice) Color.White else Color.Transparent, CircleShape)
+                        .clickable { color = choice }, contentAlignment = Alignment.Center) {
+                        if (color == choice) Text("✓", color = bg, fontWeight = FontWeight.Bold)
+                    } }
+                }
+            }
         }
     } }, confirmButton = { TextButton(enabled = name.isNotBlank() &&
         (mode != "Task" || (rate.toLongOrNull()?.let { it <= Long.MAX_VALUE / 100 } == true)),
