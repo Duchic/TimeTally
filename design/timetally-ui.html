@@ -1,0 +1,92 @@
+<div id="tt-preview" class="viz-dotted-background">
+<style>
+#tt-preview {padding:24px 8px;display:flex;justify-content:center}
+#tt-app {--bg:light-dark(#f6f7fa,#15191f);--surface:light-dark(#ffffff,#20262e);--ink:light-dark(#19232c,#edf2f5);--sub:light-dark(#5c6875,#aab6c4);--line:light-dark(#e2e7ed,#36404b);--accent:light-dark(#196c59,#83d5bd);--tint:light-dark(#e4f3ec,#243f37);box-sizing:border-box;width:390px;max-width:100%;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:28px;font:14px/1.5 system-ui,sans-serif;overflow:hidden;box-shadow:0 16px 50px #00000014}
+#tt-app * {box-sizing:border-box}
+#tt-app button,#tt-app input,#tt-app textarea,#tt-app select {font:inherit}
+#tt-app button {color:inherit;cursor:pointer}
+#tt-app .status {display:flex;justify-content:space-between;padding:14px 24px 4px;font-size:12px;font-weight:600}
+#tt-app header {padding:18px 22px 14px;display:flex;align-items:center;justify-content:space-between}
+#tt-app h1 {font-size:27px;line-height:1.2;margin:4px 0;font-weight:650;letter-spacing:-.7px}
+#tt-app h2 {font-size:16px;margin:0;font-weight:650}
+#tt-app p {margin:0}
+#tt-app .muted {color:var(--sub);font-size:12px}
+#tt-app .logo {width:38px;height:38px;background:var(--tint);color:var(--accent);display:grid;place-items:center;border-radius:14px}
+#tt-app main {padding:0 20px 20px;min-height:475px}
+#tt-app .box {padding:18px;background:var(--surface);border:1px solid var(--line);border-radius:20px;margin-bottom:16px}
+#tt-app .row {display:flex;align-items:center;justify-content:space-between;gap:12px}
+#tt-app .section {margin:22px 0 12px}
+#tt-app .timer {background:var(--tint);border:0;text-align:center;padding:22px 18px}
+#tt-app .time {font-size:44px;line-height:1.4;font-weight:550;letter-spacing:-2px;font-variant-numeric:tabular-nums;margin:10px 0}
+#tt-app .primary {background:var(--accent);color:var(--bg);border:0;border-radius:14px;padding:13px 18px;font-weight:600;min-height:46px}
+#tt-app .secondary {background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 14px;min-height:44px}
+#tt-app .link {background:none;border:0;padding:10px 0;color:var(--accent);font-weight:600;min-height:44px}
+#tt-app .full {width:100%}
+#tt-app .stats {display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:18px 0}
+#tt-app .value {font-size:23px;letter-spacing:-.5px;font-weight:600;font-variant-numeric:tabular-nums}
+#tt-app .entry {width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:15px 0;display:flex;justify-content:space-between;gap:10px;min-height:64px}
+#tt-app .entry strong {font-weight:600;display:block}
+#tt-app .right {text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+#tt-app .pill {display:inline-block;padding:4px 9px;border-radius:8px;background:var(--tint);color:var(--accent);font-size:11px;font-weight:600}
+#tt-app .mini {margin:0 14px 10px;padding:10px 14px;border-radius:14px;background:var(--tint);display:flex;align-items:center;justify-content:space-between}
+#tt-app .mini[hidden],#tt-app [hidden] {display:none!important}
+#tt-app nav {display:grid;grid-template-columns:repeat(4,1fr);padding:8px 8px 18px;background:var(--surface);border-top:1px solid var(--line)}
+#tt-app nav button {border:0;background:none;display:flex;align-items:center;flex-direction:column;gap:5px;font-size:11px;padding:10px 0;border-radius:14px;min-height:54px;color:var(--sub)}
+#tt-app nav button[aria-current=page] {color:var(--accent);background:var(--tint);font-weight:650}
+#tt-app nav svg {width:20px;height:20px}
+#tt-app label {display:block;color:var(--sub);font-size:12px;margin:14px 0 5px}
+#tt-app input,#tt-app textarea,#tt-app select {width:100%;padding:11px;border:1px solid var(--line);border-radius:11px;background:var(--surface);color:var(--ink);min-width:0}
+#tt-app textarea {resize:vertical;min-height:85px}
+#tt-app .fields {display:grid;grid-template-columns:1fr 1fr;gap:12px}
+#tt-app .notice {color:var(--accent);font-size:12px;min-height:20px;margin:8px 0}
+#tt-app .error {color:light-dark(#b3261e,#ffb4ab)}
+#tt-app .paper {padding:18px;background:var(--surface);border:1px solid var(--line);border-radius:8px}
+#tt-app .paper .row {padding:10px 0;border-bottom:1px solid var(--line)}
+</style>
+<div id="tt-app" aria-label="TimeTally – návrh aplikace">
+<div class="status"><span>9:41</span><span>5G · 100 %</span></div>
+<header><div><p class="muted">TimeTally</p><h1 id="tt-title">Dnes</h1></div><div class="logo"><i data-lucide="timer" aria-hidden="true"></i></div></header>
+<main id="tt-content"></main>
+<div class="mini" id="tt-mini" hidden><div><strong id="tt-mini-time">00:00:00</strong><p class="muted">Nový web · Design</p></div><button class="link" id="tt-mini-stop">Zastavit</button></div>
+<nav aria-label="Hlavní navigace">
+<button data-page="today" aria-current="page"><i data-lucide="timer" aria-hidden="true"></i>Dnes</button>
+<button data-page="projects"><i data-lucide="folders" aria-hidden="true"></i>Projekty</button>
+<button data-page="entries"><i data-lucide="list" aria-hidden="true"></i>Záznamy</button>
+<button data-page="reports"><i data-lucide="chart-no-axes-column" aria-hidden="true"></i>Reporty</button>
+</nav>
+</div>
+<script>
+(() => {
+ const root=document.getElementById('tt-app'), content=root.querySelector('#tt-content');
+ let page='today', running=false, started=0, editIndex=-1, preview=false;
+ let records=[{name:'Design',project:'Nový web',client:'Studio Forma',rate:1200,start:'09:00',end:'10:30',note:'Návrh úvodní stránky',seconds:5400},{name:'Konzultace',project:'Nový web',client:'Studio Forma',rate:800,start:'11:00',end:'11:45',note:'Zpětná vazba k návrhu',seconds:2700},{name:'Vývoj',project:'E-shop',client:'Nord Store',rate:1400,start:'13:00',end:'14:00',note:'Úprava produktového detailu',seconds:3600}];
+ const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const money=n=>new Intl.NumberFormat('cs-CZ',{maximumFractionDigits:0}).format(n)+' Kč';
+ const duration=s=>Math.floor(s/3600)+' h '+String(Math.floor(s%3600/60)).padStart(2,'0')+' min';
+ const elapsed=()=>running?Math.floor((Date.now()-started)/1000):0;
+ const clock=s=>[Math.floor(s/3600),Math.floor(s%3600/60),s%60].map(n=>String(n).padStart(2,'0')).join(':');
+ const total=rs=>rs.reduce((n,r)=>n+r.seconds,0), cost=rs=>rs.reduce((n,r)=>n+r.seconds/3600*r.rate,0);
+ function entries(rs=records){return rs.map(r=>`<button class="entry" data-edit="${records.indexOf(r)}"><div><strong>${esc(r.name)}</strong><span class="muted">${esc(r.project)} · ${esc(r.client)}</span><p class="muted">${esc(r.note)}</p></div><div class="right"><strong>${duration(r.seconds)}</strong><span class="muted">${r.start}–${r.end}</span></div></button>`).join('');}
+ function render(){
+ root.querySelector('#tt-title').textContent=editIndex>=0?'Upravit záznam':({today:'Dnes',projects:'Projekty',entries:'Záznamy',reports:'Reporty'}[page]);
+ root.querySelectorAll('nav button').forEach(b=>{if(b.dataset.page===page)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');});
+ root.querySelector('#tt-mini').hidden=!running||page==='today'||editIndex>=0;
+ if(editIndex>=0){const r=records[editIndex];content.innerHTML=`<p class="muted">30. listopadu 2026 · ${esc(r.project)}</p><form id="tt-edit"><label for="tt-task">Činnost</label><select id="tt-task">${(r.project==='Nový web'?['Design','Konzultace']:['Vývoj']).map(x=>`<option ${x===r.name?'selected':''}>${x}</option>`).join('')}</select><label for="tt-note">Co jsi dělal?</label><textarea id="tt-note">${esc(r.note)}</textarea><div class="fields"><div><label for="tt-start">Začátek</label><input id="tt-start" type="time" value="${r.start}" required></div><div><label for="tt-end">Konec</label><input id="tt-end" type="time" value="${r.end}" required></div></div><p class="notice">${money(r.rate)} / hod · sazba tohoto záznamu</p><p class="notice error" id="tt-error" role="alert"></p><button class="primary full" type="submit">Uložit změny</button><button class="link full" type="button" data-action="cancel">Zrušit</button></form>`;return;}
+ if(page==='today')content.innerHTML=`<p class="muted">Pondělí 30. listopadu</p><div class="stats"><div><p class="muted">Dnes dokončeno</p><p class="value">${duration(total(records))}</p></div><div><p class="muted">K vyúčtování</p><p class="value">${money(cost(records))}</p></div></div><div class="box timer"><span class="pill">${running?'Probíhá měření':'Připraveno k práci'}</span><h2 style="margin-top:14px">Nový web · Design</h2><p class="muted">Studio Forma · 1 200 Kč / hod</p><div class="time" id="tt-clock">${clock(elapsed())}</div><button class="primary full" data-action="timer">${running?'Zastavit a uložit':'Spustit časovač'}</button></div><div class="row section"><h2>Dnešní záznamy</h2><button class="link" data-page="entries">Zobrazit vše</button></div>${entries(records.slice(0,2))}`;
+ if(page==='projects')content.innerHTML=`<p class="muted">2 aktivní projekty</p><div class="section box"><p class="muted">STUDIO FORMA</p><div class="row"><h2>Nový web</h2><span class="pill">Aktivní</span></div><p class="muted">${duration(total(records.filter(r=>r.project==='Nový web')))} dnes</p><div class="section"><div class="entry"><div><strong>Design</strong><span class="muted">1 200 Kč / hod</span></div><button class="secondary" data-action="go-timer">Měřit</button></div><div class="entry"><div><strong>Konzultace</strong><span class="muted">800 Kč / hod</span></div><span class="muted">Činnost</span></div></div></div><div class="box"><p class="muted">NORD STORE</p><h2>E-shop</h2><div class="entry"><div><strong>Vývoj</strong><span class="muted">1 400 Kč / hod</span></div><span class="muted">Činnost</span></div></div>`;
+ if(page==='entries')content.innerHTML=`<div class="row"><span class="pill">30. listopadu 2026</span><span class="muted">${records.length} záznamy</span></div><div class="section row"><h2>Pondělí</h2><strong>${duration(total(records))}</strong></div>${entries()}<p class="notice">Klepnutím na záznam upravíš čas i popisek.</p>`;
+ if(page==='reports'){
+ const rs=records.filter(r=>r.client==='Studio Forma');
+ content.innerHTML=`<p class="muted">Studio Forma · Nový web</p><div class="section"><span class="pill">30. listopadu 2026</span></div><div class="stats"><div><p class="muted">Odpracováno</p><p class="value">${duration(total(rs))}</p></div><div><p class="muted">K vyúčtování</p><p class="value">${money(cost(rs))}</p></div></div><div class="box"><h2>Podle činností</h2>${['Design','Konzultace'].map(n=>{const subset=rs.filter(r=>r.name===n);return `<div class="entry"><div><strong>${n}</strong><span class="muted">${duration(total(subset))}</span></div><strong>${money(cost(subset))}</strong></div>`}).join('')}</div><button class="primary full" data-action="preview">${preview?'Skrýt náhled':'Náhled reportu pro klienta'}</button>${preview?`<div class="section paper"><p class="muted">VÝKAZ PRÁCE · 30. 11. 2026</p><h2>Studio Forma / Nový web</h2>${rs.map(r=>`<div class="row"><div>${esc(r.name)}<p class="muted">${esc(r.note)}</p><p class="muted">${duration(r.seconds)} · ${money(r.rate)} / hod</p></div><strong>${money(r.seconds/3600*r.rate)}</strong></div>`).join('')}<div class="row"><strong>Celkem</strong><strong>${money(cost(rs))}</strong></div><p class="muted">Ukázka podoby PDF · export a sdílení v aplikaci</p></div>`:''}`;
+ }
+ }
+ function stop(){const seconds=elapsed();running=false;if(seconds>0){const a=new Date(started),b=new Date();const hm=d=>String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');records.unshift({name:'Design',project:'Nový web',client:'Studio Forma',rate:1200,start:hm(a),end:hm(b),seconds,note:'Nový záznam · doplň popisek'});}render();}
+ root.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.page){page=b.dataset.page;editIndex=-1;render();}if(b.dataset.edit!==undefined){editIndex=Number(b.dataset.edit);render();}const a=b.dataset.action;if(a==='timer'){if(running)stop();else{running=true;started=Date.now();render();}}if(a==='cancel'){editIndex=-1;render();}if(a==='go-timer'){page='today';render();}if(a==='preview'){preview=!preview;render();}});
+ root.querySelector('#tt-mini-stop').addEventListener('click',stop);
+ content.addEventListener('submit',e=>{e.preventDefault();const s=content.querySelector('#tt-start').value,t=content.querySelector('#tt-end').value;const mins=x=>Number(x.slice(0,2))*60+Number(x.slice(3));if(mins(t)<=mins(s)){content.querySelector('#tt-error').textContent='Konec musí být po začátku. Ukázka podporuje záznamy v jednom dni.';return;}const r=records[editIndex];r.start=s;r.end=t;r.seconds=(mins(t)-mins(s))*60;r.note=content.querySelector('#tt-note').value;const name=content.querySelector('#tt-task').value;if(name!==r.name){r.name=name;r.rate={Design:1200,Konzultace:800,Vývoj:1400}[name];}editIndex=-1;render();});
+ setInterval(()=>{const t=clock(elapsed());const c=root.querySelector('#tt-clock');if(c)c.textContent=t;root.querySelector('#tt-mini-time').textContent=t;},1000);
+ render();
+ if(globalThis.Tweak){const state={rounded:20};const tw=new Tweak({container:root,onChange:()=>{root.querySelectorAll('.box').forEach(el=>el.style.borderRadius=state.rounded+'px');}});tw.addSlider(state,'rounded',{label:'Zaoblení karet',min:8,max:28,unit:'px'});}
+})();
+</script>
+</div>
