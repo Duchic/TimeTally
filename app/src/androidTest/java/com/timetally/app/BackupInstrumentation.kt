@@ -6,6 +6,8 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.Manifest
 import android.content.pm.PackageManager
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import android.os.Bundle
 import org.json.JSONObject
 import java.io.File
@@ -18,6 +20,25 @@ class BackupInstrumentation : Instrumentation() {
             val result = Bundle()
             val status = try {
                 val testContext = targetContext
+                verifyOrderingMigration(testContext)
+                arguments?.getString("migrationCopy")?.let { name ->
+                    val databasePath = testContext.getDatabasePath(name).absolutePath
+                    val before = SQLiteDatabase.openDatabase(databasePath, null,
+                        SQLiteDatabase.OPEN_READONLY).use { db ->
+                        check(db.version == 1)
+                        listOf("projects", "tasks", "sessions", "running_timer").map { table ->
+                            db.rawQuery("SELECT COUNT(*) FROM $table", null).use { c ->
+                                check(c.moveToFirst()); c.getInt(0)
+                            }
+                        }
+                    }
+                    TimeStore(testContext, name).use { store ->
+                        val after = store.snapshot()
+                        check(before == listOf(after.projects.size, after.tasks.size,
+                            after.sessions.size, if (after.running == null) 0 else 1))
+                        result.putString("migration", "preserved $before")
+                    }
+                }
                 val testDatabase = "backup-instrumentation.db"
                 testContext.deleteDatabase(testDatabase)
                 try {
@@ -63,6 +84,16 @@ Line two"""".trimIndent()
                     check(imported.sessions.first { it.description == "Review; approved" }
                         .hourlyRateCents == 150_000L)
                     check(imported.sessions.any { it.description == "Line one\nLine two" })
+                    val withEmptyGroups = imported.copy(
+                        projects = imported.projects + Project(999, "Empty project", -1),
+                        tasks = imported.tasks + WorkTask(999, null, "Empty task", -1, 0),
+                    )
+                    check(reportGroups(withEmptyGroups, imported.sessions, null, null)
+                        .map { it.second } == listOf("Client"))
+                    val designSessions = imported.sessions.filter { it.taskId == taskId }
+                    check(reportGroups(withEmptyGroups, designSessions, projectId, null)
+                        .map { it.second } == listOf("Design"))
+                    check(reportGroups(withEmptyGroups, emptyList(), null, null).isEmpty())
                     val repeated = store.importTimemator(csv)
                     check(repeated.newSessions == 0 && repeated.duplicates == 2)
                     check(store.snapshot() == imported)
@@ -138,4 +169,40 @@ Line two"""".trimIndent()
             finish(Activity.RESULT_OK, result)
         }.start()
     }
+}
+
+private fun verifyOrderingMigration(context: Context) {
+    val dbName = "ordering-instrumentation.db"
+    context.deleteDatabase(dbName)
+    try {
+        context.openOrCreateDatabase(dbName, Context.MODE_PRIVATE, null).use { db ->
+            db.execSQL("CREATE TABLE projects (id INTEGER PRIMARY KEY, name TEXT NOT NULL, color INTEGER NOT NULL)")
+            db.execSQL("CREATE TABLE tasks (id INTEGER PRIMARY KEY, project_id INTEGER REFERENCES projects(id), name TEXT NOT NULL, color INTEGER NOT NULL, hourly_rate_cents INTEGER NOT NULL)")
+            db.execSQL("CREATE TABLE sessions (id INTEGER PRIMARY KEY, task_id INTEGER NOT NULL REFERENCES tasks(id), start_millis INTEGER NOT NULL, end_millis INTEGER NOT NULL, description TEXT NOT NULL, billing_status TEXT NOT NULL, hourly_rate_cents INTEGER NOT NULL)")
+            db.execSQL("CREATE TABLE running_timer (slot INTEGER PRIMARY KEY, task_id INTEGER NOT NULL, start_millis INTEGER NOT NULL)")
+            db.execSQL("INSERT INTO projects VALUES (1, 'Zulu', -1), (2, 'Alpha', -2)")
+            db.execSQL("INSERT INTO tasks VALUES (10, 2, 'Review', -3, 0), (11, 2, 'Design', -4, 0), (12, 1, 'Other', -5, 0)")
+            db.execSQL("INSERT INTO sessions VALUES (20, 11, 1700000000000, 1700000060000, 'Kept', 'Billed', 0)")
+            db.version = 1
+        }
+        TimeStore(context, dbName).use { store ->
+            val migrated = store.snapshot()
+            check(migrated.projects.map { it.name } == listOf("Alpha", "Zulu"))
+            check(migrated.tasks.filter { it.projectId == 2L }.map { it.name } == listOf("Design", "Review"))
+            check(migrated.sessions.single().description == "Kept")
+            store.moveProject(1, -1)
+            store.moveTask(10, -1)
+            val reordered = store.snapshot()
+            check(reordered.projects.map { it.name } == listOf("Zulu", "Alpha"))
+            check(reordered.tasks.filter { it.projectId == 2L }.map { it.name } == listOf("Review", "Design"))
+            check(reordered.tasks.single { it.projectId == 1L }.name == "Other")
+            val backup = parseTimeBackup(backupToJson(reordered))
+            store.restoreBackup(backup)
+            check(store.snapshot() == reordered)
+        }
+        TimeStore(context, dbName).use { store ->
+            check(store.snapshot().projects.first().name == "Zulu")
+            check(store.snapshot().tasks.first { it.projectId == 2L }.name == "Review")
+        }
+    } finally { context.deleteDatabase(dbName) }
 }

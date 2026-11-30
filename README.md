@@ -21,12 +21,12 @@ On this development machine, `local.properties` points to the SDK used by the ea
 ## Current scope
 
 - Create and edit projects and tasks with a color and hourly rate. Existing sessions retain their saved hourly rate when a task's rate changes.
-- Swipe left on a task or project in Tasks to delete it after confirmation. Deleting a project also deletes its tasks and their saved sessions; any affected running timer stops.
+- Long-press a task or project in Tasks for Edit, Move up, Move down, and Delete. Order is saved across restarts and backups. Deleting a project also deletes its tasks and their saved sessions; any affected running timer stops.
 - Start one timer. Stopping it or starting a different task saves the completed session. The running timer survives app restarts.
 - While a timer runs, Android shows a silent ongoing notification with the task name, live elapsed time and a Stop action. Android 16.1+ can promote it to a Live Update status chip when the system allows it. On Android 13+, grant notification permission when prompted on the first timer start.
 - Review sessions in Timeline and Reports. Edit their task, description, start, end and billing status, or delete them.
 - Add a session manually from Timeline or Reports.
-- Switch Reports between Day, Week, Month and Year, browse periods, filter groups and drill down from a project to its tasks. Totals and chart bars come from saved sessions.
+- Switch Reports between Day, Week, Month and Year, browse periods, filter groups and drill down from a project to its tasks. Only projects and tasks with sessions in the selected period appear as filters. Totals and chart bars come from saved sessions.
 - Export the current report selection as a PDF and open Android's share sheet to send it to a client.
 - Export a JSON backup from Settings and restore it after reviewing the project, task and session counts. Restore replaces local data in one database transaction. Stop the timer before either action.
 - Import Timemator CSV from Settings with a preview. Missing projects and tasks are created, historical rates and billing statuses are kept per session, and matching task/time ranges are skipped on repeat import. Empty hourly rates are imported as 0 CZK and flagged in the preview. The import adds data in one transaction.

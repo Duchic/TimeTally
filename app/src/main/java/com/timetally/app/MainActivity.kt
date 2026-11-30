@@ -17,6 +17,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
@@ -96,6 +97,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 private fun TimeTallyApp(refreshVersion: Int) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val store = remember { TimeStore(context.applicationContext) }
@@ -110,6 +112,7 @@ private fun TimeTallyApp(refreshVersion: Int) {
     var taskToEdit by remember { mutableStateOf<WorkTask?>(null) }
     var projectToEdit by remember { mutableStateOf<Project?>(null) }
     var deleteTarget by remember { mutableStateOf<DeleteTarget?>(null) }
+    var menuTarget by remember { mutableStateOf<DeleteTarget?>(null) }
     var edit by remember { mutableStateOf<WorkSession?>(null) }
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()) { granted ->
@@ -188,9 +191,8 @@ private fun TimeTallyApp(refreshVersion: Int) {
                         notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                     }
                 }, onAddProject = { add = "Project" },
-                    onEditTask = { taskToEdit = it }, onEditProject = { projectToEdit = it },
-                    onDeleteTask = { deleteTarget = DeleteTarget.Task(it) },
-                    onDeleteProject = { deleteTarget = DeleteTarget.Project(it) })
+                    onMenuTask = { menuTarget = DeleteTarget.Task(it) },
+                    onMenuProject = { menuTarget = DeleteTarget.Project(it) })
                 Tab.Timeline -> TimelineScreen(data) { edit = it }
                 Tab.Reports -> ReportsScreen(data) { edit = it }
                 Tab.Settings -> SettingsScreen(data,
@@ -225,6 +227,55 @@ private fun TimeTallyApp(refreshVersion: Int) {
         change { store.updateProject(project.id, name, color) }
         projectToEdit = null
     } }
+    menuTarget?.let { target ->
+        val name = when (target) {
+            is DeleteTarget.Task -> target.task.name
+            is DeleteTarget.Project -> target.project.name
+        }
+        val siblings = when (target) {
+            is DeleteTarget.Task -> data.tasks.filter { it.projectId == target.task.projectId }.map { it.id }
+            is DeleteTarget.Project -> data.projects.map { it.id }
+        }
+        val id = when (target) {
+            is DeleteTarget.Task -> target.task.id
+            is DeleteTarget.Project -> target.project.id
+        }
+        val position = siblings.indexOf(id)
+        ModalBottomSheet(onDismissRequest = { menuTarget = null }, containerColor = panel) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).navigationBarsPadding()) {
+                Text(name, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(bottom = 12.dp))
+                ItemMenuAction("Edit") {
+                    menuTarget = null
+                    when (target) {
+                        is DeleteTarget.Task -> taskToEdit = target.task
+                        is DeleteTarget.Project -> projectToEdit = target.project
+                    }
+                }
+                ItemMenuAction("Move up", enabled = position > 0) {
+                    change {
+                        when (target) {
+                            is DeleteTarget.Task -> store.moveTask(id, -1)
+                            is DeleteTarget.Project -> store.moveProject(id, -1)
+                        }
+                    }
+                }
+                ItemMenuAction("Move down", enabled = position >= 0 && position < siblings.lastIndex) {
+                    change {
+                        when (target) {
+                            is DeleteTarget.Task -> store.moveTask(id, 1)
+                            is DeleteTarget.Project -> store.moveProject(id, 1)
+                        }
+                    }
+                }
+                ItemMenuAction("Delete", color = orange) {
+                    menuTarget = null
+                    deleteTarget = target
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+        }
+    }
     deleteTarget?.let { target ->
         val taskIds = when (target) {
             is DeleteTarget.Task -> setOf(target.task.id)
@@ -265,8 +316,7 @@ private fun TimeTallyApp(refreshVersion: Int) {
 
 @Composable
 private fun TasksScreen(data: WorkSnapshot, now: Long, onToggle: (Long) -> Unit, onAddProject: () -> Unit,
-    onEditTask: (WorkTask) -> Unit, onEditProject: (Project) -> Unit,
-    onDeleteTask: (WorkTask) -> Unit, onDeleteProject: (Project) -> Unit) {
+    onMenuTask: (WorkTask) -> Unit, onMenuProject: (Project) -> Unit) {
     var expanded by remember { mutableStateOf(setOf<Long>()) }
     LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
         item { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -274,34 +324,26 @@ private fun TasksScreen(data: WorkSnapshot, now: Long, onToggle: (Long) -> Unit,
             Spacer(Modifier.weight(1f)); TextButton(onClick = onAddProject) { Text("+ Project") }
         } }
         items(data.tasks.filter { it.projectId == null }, key = { "task-${it.id}" }) { task ->
-            SwipeDeleteRow(onDelete = { onDeleteTask(task) }) {
-                TaskRow(task, data, now, onToggle, onEditTask)
-            }
+            TaskRow(task, data, now, onToggle, onMenuTask)
         }
         items(data.projects, key = { "project-${it.id}" }) { project ->
             val children = data.tasks.filter { it.projectId == project.id }
             Column {
-                SwipeDeleteRow(onDelete = { onDeleteProject(project) }) {
-                    Row(Modifier.fillMaxWidth().clickable {
+                    Row(Modifier.fillMaxWidth().combinedClickable(onClick = {
                         expanded = if (project.id in expanded) expanded - project.id else expanded + project.id
-                    }.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    }, onLongClick = { onMenuProject(project) }).padding(vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
                         Text("■", color = Color(project.color), fontSize = 20.sp)
                         Spacer(Modifier.width(12.dp)); Text(project.name)
                         Spacer(Modifier.weight(1f))
                         Text(timerDuration(children.sumOf { tracked(it.id, data, now) }), color = muted)
                         Text(if (project.id in expanded) "  ▾" else "  ›", color = muted)
-                        IconButton(onClick = { onEditProject(project) }) {
-                            Text("✎", color = muted, fontSize = 18.sp)
-                        }
                     }
-                }
                 if (project.id in expanded) {
                     children.forEach { task ->
                         key(task.id) {
                             Box(Modifier.padding(start = 18.dp)) {
-                                SwipeDeleteRow(onDelete = { onDeleteTask(task) }) {
-                                    TaskRow(task, data, now, onToggle, onEditTask)
-                                }
+                                TaskRow(task, data, now, onToggle, onMenuTask)
                             }
                         }
                     }
@@ -315,34 +357,29 @@ private fun TasksScreen(data: WorkSnapshot, now: Long, onToggle: (Long) -> Unit,
 }
 
 @Composable
-private fun SwipeDeleteRow(onDelete: () -> Unit, content: @Composable () -> Unit) {
-    val state = rememberSwipeToDismissBoxState()
-    LaunchedEffect(state.settledValue) {
-        if (state.settledValue == SwipeToDismissBoxValue.EndToStart) {
-            onDelete()
-            state.snapTo(SwipeToDismissBoxValue.Settled)
-        }
+private fun ItemMenuAction(label: String, enabled: Boolean = true, color: Color = Color.White,
+    onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick)
+        .padding(vertical = 16.dp)) {
+        Text(label, color = if (enabled) color else muted, fontSize = 17.sp)
     }
-    SwipeToDismissBox(state = state, enableDismissFromStartToEnd = false,
-        backgroundContent = {}, content = { content() })
 }
 
 @Composable
 private fun TaskRow(task: WorkTask, data: WorkSnapshot, now: Long, onToggle: (Long) -> Unit,
-    onEdit: (WorkTask) -> Unit) {
+    onMenu: (WorkTask) -> Unit) {
     val active = data.running?.taskId == task.id
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)
-        .background(if (active) accent else panel, RoundedCornerShape(10.dp)).padding(end = 12.dp),
+        .background(if (active) accent else panel, RoundedCornerShape(10.dp))
+        .combinedClickable(onClick = { onToggle(task.id) }, onLongClick = { onMenu(task) })
+        .padding(end = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = { onToggle(task.id) }) {
+        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
             Text(if (active) "Ⅱ" else "▶", color = if (active) bg else Color(task.color), fontSize = 18.sp)
         }
         Text(task.name, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
             color = if (active) bg else Color.White)
         Text(timerDuration(tracked(task.id, data, now)), color = if (active) bg else muted, fontSize = 12.sp)
-        IconButton(onClick = { onEdit(task) }) {
-            Text("✎", color = if (active) bg else muted, fontSize = 18.sp)
-        }
     }
 }
 
@@ -413,20 +450,29 @@ private fun ReportsScreen(data: WorkSnapshot, onEdit: (WorkSession) -> Unit) {
     val end = periodEnd(start, period)
     val from = start.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
     val until = end.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-    val base = data.sessions.filter { session ->
-        val task = data.tasks.firstOrNull { it.id == session.taskId }
-        task != null && session.startMillis < until && session.endMillis > from &&
-            (projectId == null || task.projectId == projectId) && (taskId == null || task.id == taskId)
+    val tasksById = data.tasks.associateBy { it.id }
+    val periodSessions = data.sessions.filter { session ->
+        session.taskId in tasksById && session.startMillis < until && session.endMillis > from
+    }
+    val activeTaskIds = periodSessions.map { it.taskId }.toSet()
+    val activeProjectIds = activeTaskIds.mapNotNull { tasksById[it]?.projectId }.toSet()
+    LaunchedEffect(start, end) { excluded = emptySet() }
+    LaunchedEffect(projectId, taskId, activeTaskIds, activeProjectIds, data.tasks) {
+        if (projectId != null && projectId !in activeProjectIds) {
+            projectId = null; taskId = null; excluded = emptySet()
+        } else if (taskId != null && (taskId !in activeTaskIds ||
+                (projectId != null && tasksById[taskId]?.projectId != projectId))) {
+            taskId = null; excluded = emptySet()
+        }
+    }
+    val base = periodSessions.filter { session ->
+        val task = tasksById.getValue(session.taskId)
+        (projectId == null || task.projectId == projectId) && (taskId == null || task.id == taskId)
     }
     fun key(task: WorkTask): String = if (projectId != null) "task-${task.id}"
         else task.projectId?.let { "project-$it" } ?: "task-${task.id}"
-    val groups = when {
-        taskId != null -> data.tasks.filter { it.id == taskId }.map { "task-${it.id}" to it.name }
-        projectId != null -> data.tasks.filter { it.projectId == projectId }.map { "task-${it.id}" to it.name }
-        else -> data.projects.map { "project-${it.id}" to it.name } +
-            data.tasks.filter { it.projectId == null }.map { "task-${it.id}" to it.name }
-    }
-    val visible = base.filter { key(data.tasks.first { task -> task.id == it.taskId }) !in excluded }
+    val groups = reportGroups(data, base, projectId, taskId)
+    val visible = base.filter { key(tasksById.getValue(it.taskId)) !in excluded }
         .sortedByDescending { it.startMillis }
     val total = visible.sumOf { overlap(it, from, until) }
     val title = when (period) {
@@ -461,11 +507,13 @@ private fun ReportsScreen(data: WorkSnapshot, onEdit: (WorkSession) -> Unit) {
                 if (period == Period.Year) duration(total / 12) else visible.size.toString())
         } }
         item { ReportChart(visible, data, groups, start, end, period, projectId) }
-        item { Text(if (projectId == null) "BY TASKS AND PROJECTS" else "BY TASKS",
-            color = muted, fontSize = 12.sp, modifier = Modifier.padding(top = 20.dp, bottom = 10.dp)) }
+        if (groups.isNotEmpty()) {
+            item { Text(if (projectId == null) "BY TASKS AND PROJECTS" else "BY TASKS",
+                color = muted, fontSize = 12.sp, modifier = Modifier.padding(top = 20.dp, bottom = 10.dp)) }
+        }
         items(groups, key = { it.first }) { (groupKey, name) ->
             val color = groupColor(groupKey, data)
-            val amount = base.filter { key(data.tasks.first { task -> task.id == it.taskId }) == groupKey }
+            val amount = base.filter { key(tasksById.getValue(it.taskId)) == groupKey }
                 .sumOf { overlap(it, from, until) }
             Row(Modifier.fillMaxWidth().padding(bottom = 5.dp).background(panel, RoundedCornerShape(10.dp))
                 .padding(7.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -547,6 +595,21 @@ private fun ReportChart(sessions: List<WorkSession>, data: WorkSnapshot,
                     Period.Year -> begin.month.name.take(1)
                 }, color = muted, fontSize = 9.sp)
             }
+        }
+    }
+}
+
+internal fun reportGroups(data: WorkSnapshot, sessions: List<WorkSession>,
+    projectId: Long?, taskId: Long?): List<Pair<String, String>> {
+    val activeTaskIds = sessions.map { it.taskId }.toSet()
+    val activeTasks = data.tasks.filter { it.id in activeTaskIds }
+    return when {
+        taskId != null -> activeTasks.filter { it.id == taskId }.map { "task-${it.id}" to it.name }
+        projectId != null -> activeTasks.filter { it.projectId == projectId }.map { "task-${it.id}" to it.name }
+        else -> {
+            val activeProjectIds = activeTasks.mapNotNull { it.projectId }.toSet()
+            data.projects.filter { it.id in activeProjectIds }.map { "project-${it.id}" to it.name } +
+                activeTasks.filter { it.projectId == null }.map { "task-${it.id}" to it.name }
         }
     }
 }

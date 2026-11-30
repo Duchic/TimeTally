@@ -33,6 +33,7 @@ fun backupToJson(snapshot: WorkSnapshot): String {
         put("projects", JSONArray().apply { snapshot.projects.forEach { project ->
             put(JSONObject().apply {
                 put("id", project.id); put("name", project.name); put("color", project.color)
+                put("sortOrder", project.sortOrder)
             })
         } })
         put("tasks", JSONArray().apply { snapshot.tasks.forEach { task ->
@@ -40,6 +41,7 @@ fun backupToJson(snapshot: WorkSnapshot): String {
                 put("id", task.id); put("projectId", task.projectId ?: JSONObject.NULL)
                 put("name", task.name); put("color", task.color)
                 put("hourlyRateCents", task.hourlyRateCents)
+                put("sortOrder", task.sortOrder)
             })
         } })
         put("sessions", JSONArray().apply { snapshot.sessions.forEach { session ->
@@ -62,14 +64,16 @@ fun parseTimeBackup(json: String): TimeBackup {
     val projectArray = root.getJSONArray("projects")
     val projects = (0 until projectArray.length()).map { i ->
         val value = projectArray.getJSONObject(i)
-        Project(value.getLong("id"), value.getString("name"), value.getInt("color"))
+        Project(value.getLong("id"), value.getString("name"), value.getInt("color"),
+            value.optLong("sortOrder", i.toLong()))
     }
     val taskArray = root.getJSONArray("tasks")
     val tasks = (0 until taskArray.length()).map { i ->
         val value = taskArray.getJSONObject(i)
         WorkTask(value.getLong("id"),
             if (value.isNull("projectId")) null else value.getLong("projectId"),
-            value.getString("name"), value.getInt("color"), value.getLong("hourlyRateCents"))
+            value.getString("name"), value.getInt("color"), value.getLong("hourlyRateCents"),
+            value.optLong("sortOrder", i.toLong()))
     }
     val sessionArray = root.getJSONArray("sessions")
     val sessions = (0 until sessionArray.length()).map { i ->
@@ -79,10 +83,10 @@ fun parseTimeBackup(json: String): TimeBackup {
             value.getString("description"), BillingStatus.valueOf(value.getString("billingStatus")),
             value.getLong("hourlyRateCents"))
     }
-    require(projects.all { it.id > 0 && it.name.isNotBlank() } &&
+    require(projects.all { it.id > 0 && it.name.isNotBlank() && it.sortOrder >= 0 } &&
         projects.map { it.id }.distinct().size == projects.size) { "Invalid projects in backup" }
     val projectIds = projects.map { it.id }.toSet()
-    require(tasks.all { it.id > 0 && it.name.isNotBlank() && it.hourlyRateCents >= 0 &&
+    require(tasks.all { it.id > 0 && it.name.isNotBlank() && it.hourlyRateCents >= 0 && it.sortOrder >= 0 &&
         (it.projectId == null || it.projectId in projectIds) } &&
         tasks.map { it.id }.distinct().size == tasks.size) { "Invalid tasks in backup" }
     val taskIds = tasks.map { it.id }.toSet()
