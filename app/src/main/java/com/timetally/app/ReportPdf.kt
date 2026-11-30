@@ -38,6 +38,7 @@ fun writeReportPdf(report: ReportDocument, output: OutputStream) {
         return millis.toDouble() / 3_600_000.0 * session.hourlyRateCents / 100.0
     }
     fun duration(ms: Long): String {
+        if (ms in 1_000 until 60_000) return "00:00:%02d".format(Locale.ENGLISH, ms / 1_000)
         val minutes = ms / 60_000
         return "%d:%02d".format(Locale.ENGLISH, minutes / 60, minutes % 60)
     }

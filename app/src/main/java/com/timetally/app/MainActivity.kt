@@ -4,16 +4,20 @@ import android.os.Bundle
 import android.content.Intent
 import android.content.ClipData
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -91,7 +95,8 @@ private fun TimeTallyApp() {
         }
     }
     Scaffold(containerColor = bg, topBar = {
-        Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(18.dp),
+            verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("TIMETALLY", color = muted, fontSize = 11.sp)
                 Text(tab.name, fontSize = 29.sp, fontWeight = FontWeight.Bold)
@@ -190,7 +195,7 @@ private fun TasksScreen(data: WorkSnapshot, now: Long, onToggle: (Long) -> Unit,
                     Text("■", color = Color(project.color), fontSize = 20.sp)
                     Spacer(Modifier.width(12.dp)); Text(project.name)
                     Spacer(Modifier.weight(1f))
-                    Text(duration(children.sumOf { tracked(it.id, data, now) }), color = muted)
+                    Text(timerDuration(children.sumOf { tracked(it.id, data, now) }), color = muted)
                     Text(if (project.id in expanded) "  ▾" else "  ›", color = muted)
                     IconButton(onClick = { onEditProject(project) }) {
                         Text("✎", color = muted, fontSize = 18.sp)
@@ -219,7 +224,7 @@ private fun TaskRow(task: WorkTask, data: WorkSnapshot, now: Long, onToggle: (Lo
         }
         Text(task.name, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
             color = if (active) bg else Color.White)
-        Text(duration(tracked(task.id, data, now)), color = if (active) bg else muted, fontSize = 12.sp)
+        Text(timerDuration(tracked(task.id, data, now)), color = if (active) bg else muted, fontSize = 12.sp)
         IconButton(onClick = { onEdit(task) }) {
             Text("✎", color = if (active) bg else muted, fontSize = 18.sp)
         }
@@ -282,6 +287,13 @@ private fun ReportsScreen(data: WorkSnapshot, onEdit: (WorkSession) -> Unit) {
     var projectId by remember { mutableStateOf<Long?>(null) }
     var taskId by remember { mutableStateOf<Long?>(null) }
     var excluded by remember { mutableStateOf(setOf<String>()) }
+    val listState = rememberLazyListState()
+    fun goBack() {
+        if (taskId != null) taskId = null else projectId = null
+        excluded = emptySet()
+    }
+    BackHandler(enabled = taskId != null || projectId != null) { goBack() }
+    LaunchedEffect(projectId, taskId) { listState.scrollToItem(0) }
     val start = periodStart(anchor, period)
     val end = periodEnd(start, period)
     val from = start.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
@@ -293,9 +305,12 @@ private fun ReportsScreen(data: WorkSnapshot, onEdit: (WorkSession) -> Unit) {
     }
     fun key(task: WorkTask): String = if (projectId != null) "task-${task.id}"
         else task.projectId?.let { "project-$it" } ?: "task-${task.id}"
-    val groups = if (projectId != null) data.tasks.filter { it.projectId == projectId }.map { "task-${it.id}" to it.name }
-        else data.projects.map { "project-${it.id}" to it.name } +
+    val groups = when {
+        taskId != null -> data.tasks.filter { it.id == taskId }.map { "task-${it.id}" to it.name }
+        projectId != null -> data.tasks.filter { it.projectId == projectId }.map { "task-${it.id}" to it.name }
+        else -> data.projects.map { "project-${it.id}" to it.name } +
             data.tasks.filter { it.projectId == null }.map { "task-${it.id}" to it.name }
+    }
     val visible = base.filter { key(data.tasks.first { task -> task.id == it.taskId }) !in excluded }
         .sortedByDescending { it.startMillis }
     val total = visible.sumOf { overlap(it, from, until) }
@@ -305,7 +320,14 @@ private fun ReportsScreen(data: WorkSnapshot, onEdit: (WorkSession) -> Unit) {
         Period.Month -> start.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH))
         Period.Year -> start.year.toString()
     }
-    LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
+    LazyColumn(state = listState, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
+        if (projectId != null || taskId != null) item {
+            TextButton(onClick = ::goBack) {
+                Text("‹  Back to ${if (taskId != null && projectId != null)
+                    data.projects.firstOrNull { it.id == projectId }?.name ?: "project"
+                    else "all tasks & projects"}")
+            }
+        }
         item { Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             Period.entries.forEach { option -> FilterChip(period == option, onClick = {
                 period = option; excluded = emptySet()
@@ -318,12 +340,6 @@ private fun ReportsScreen(data: WorkSnapshot, onEdit: (WorkSession) -> Unit) {
                 createPdf.launch("TimeTally-${start}-${period.name.lowercase(Locale.ENGLISH)}.pdf")
             }) { Text("Export PDF") }
         } }
-        if (projectId != null || taskId != null) item { Text(
-            "All tasks & projects  ›  ${data.projects.firstOrNull { it.id == projectId }?.name.orEmpty()}" +
-                (taskId?.let { id -> data.tasks.firstOrNull { it.id == id }?.name?.let { "  ›  $it" } } ?: ""),
-            color = blue, modifier = Modifier.clickable {
-                projectId = null; taskId = null; excluded = emptySet()
-            }.padding(vertical = 8.dp)) }
         item { Row(Modifier.fillMaxWidth().padding(vertical = 18.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             Metric("Time Tracked", duration(total))
             Metric(if (period == Period.Year) "Monthly Avg." else "Sessions",
@@ -466,7 +482,11 @@ private fun AddDialog(mode: String, projects: List<Project>, dismiss: () -> Unit
         Text("Color", color = muted, modifier = Modifier.padding(top = 12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             palette.forEach { choice -> Box(Modifier.size(36.dp)
-                .background(choice, RoundedCornerShape(18.dp)).clickable { color = choice }) }
+                .background(choice, CircleShape)
+                .border(2.dp, if (color == choice) Color.White else Color.Transparent, CircleShape)
+                .clickable { color = choice }, contentAlignment = Alignment.Center) {
+                if (color == choice) Text("✓", color = bg, fontWeight = FontWeight.Bold)
+            } }
         }
     } }, confirmButton = { TextButton(enabled = name.isNotBlank() &&
         (mode != "Task" || (rate.toLongOrNull()?.let { it <= Long.MAX_VALUE / 100 } == true)),
@@ -544,6 +564,7 @@ private fun parseDateTime(s: String): Long? = try {
     LocalDateTime.parse(s, editFormat).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 } catch (_: Exception) { null }
 private fun duration(ms: Long): String {
+    if (ms in 1_000 until 60_000) return timerDuration(ms)
     val m = ms.coerceAtLeast(0) / 60_000
     return "%d:%02d".format(Locale.ENGLISH, m / 60, m % 60)
 }
