@@ -1,6 +1,10 @@
 package com.timetally.app
 
 import android.os.Bundle
+import android.content.Intent
+import android.content.ClipData
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -69,6 +73,8 @@ private fun TimeTallyApp() {
     var error by remember { mutableStateOf<String?>(null) }
     var tab by remember { mutableStateOf(Tab.Tasks) }
     var add by remember { mutableStateOf<String?>(null) }
+    var taskToEdit by remember { mutableStateOf<WorkTask?>(null) }
+    var projectToEdit by remember { mutableStateOf<Project?>(null) }
     var edit by remember { mutableStateOf<WorkSession?>(null) }
     val now by produceState(System.currentTimeMillis()) {
         while (true) { value = System.currentTimeMillis(); delay(1_000) }
@@ -92,7 +98,15 @@ private fun TimeTallyApp() {
                 Text("TIMETALLY", color = muted, fontSize = 11.sp)
                 Text(tab.name, fontSize = 29.sp, fontWeight = FontWeight.Bold)
             }
-            if (tab == Tab.Tasks) IconButton(onClick = { add = "Task" }) { Icon(Icons.Default.Add, "Add task", tint = blue) }
+            if (tab != Tab.Settings) IconButton(onClick = {
+                if (tab == Tab.Tasks) add = "Task"
+                else {
+                    val task = data.tasks.firstOrNull()
+                    if (task == null) error = "Create a task first"
+                    else edit = WorkSession(-1, task.id, System.currentTimeMillis() - 3_600_000,
+                        System.currentTimeMillis(), "", BillingStatus.Unbilled, task.hourlyRateCents)
+                }
+            }) { Icon(Icons.Default.Add, if (tab == Tab.Tasks) "Add task" else "Add session", tint = blue) }
         }
     }, bottomBar = {
         Column {
@@ -122,7 +136,8 @@ private fun TimeTallyApp() {
                 Tab.Tasks -> TasksScreen(data, now, onToggle = { id -> change {
                     if (data.running?.taskId == id) store.stop(System.currentTimeMillis())
                     else store.start(id, System.currentTimeMillis())
-                } }, onAddProject = { add = "Project" })
+                } }, onAddProject = { add = "Project" },
+                    onEditTask = { taskToEdit = it }, onEditProject = { projectToEdit = it })
                 Tab.Timeline -> TimelineScreen(data) { edit = it }
                 Tab.Reports -> ReportsScreen(data) { edit = it }
                 Tab.Settings -> SettingsScreen(data)
@@ -137,20 +152,37 @@ private fun TimeTallyApp() {
             else store.addTask(name, project, color, rate) }
         add = null
     } }
+    taskToEdit?.let { task -> AddDialog("Task", data.projects, { taskToEdit = null },
+        existingTask = task) { name, project, rate, color ->
+        change { store.updateTask(task.id, name, project, color, rate) }
+        taskToEdit = null
+    } }
+    projectToEdit?.let { project -> AddDialog("Project", data.projects, { projectToEdit = null },
+        existingProject = project) { name, _, _, color ->
+        change { store.updateProject(project.id, name, color) }
+        projectToEdit = null
+    } }
     edit?.let { session -> EditDialog(session, data.tasks, { edit = null },
-        { changed -> change { store.updateSession(changed) }; edit = null },
+        { changed -> change {
+            if (changed.id < 0) store.addSession(changed.taskId, changed.startMillis,
+                changed.endMillis, changed.description, changed.billingStatus)
+            else store.updateSession(changed)
+        }; edit = null },
         { change { store.deleteSession(session.id) }; edit = null }) }
 }
 
 @Composable
-private fun TasksScreen(data: WorkSnapshot, now: Long, onToggle: (Long) -> Unit, onAddProject: () -> Unit) {
+private fun TasksScreen(data: WorkSnapshot, now: Long, onToggle: (Long) -> Unit, onAddProject: () -> Unit,
+    onEditTask: (WorkTask) -> Unit, onEditProject: (Project) -> Unit) {
     var expanded by remember { mutableStateOf(setOf<Long>()) }
     LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
         item { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("ALL TASKS", color = muted, fontSize = 11.sp)
             Spacer(Modifier.weight(1f)); TextButton(onClick = onAddProject) { Text("+ Project") }
         } }
-        items(data.tasks.filter { it.projectId == null }, key = { "task-${it.id}" }) { TaskRow(it, data, now, onToggle) }
+        items(data.tasks.filter { it.projectId == null }, key = { "task-${it.id}" }) {
+            TaskRow(it, data, now, onToggle, onEditTask)
+        }
         items(data.projects, key = { "project-${it.id}" }) { project ->
             val children = data.tasks.filter { it.projectId == project.id }
             Column {
@@ -162,9 +194,12 @@ private fun TasksScreen(data: WorkSnapshot, now: Long, onToggle: (Long) -> Unit,
                     Spacer(Modifier.weight(1f))
                     Text(duration(children.sumOf { tracked(it.id, data, now) }), color = muted)
                     Text(if (project.id in expanded) "  ▾" else "  ›", color = muted)
+                    IconButton(onClick = { onEditProject(project) }) {
+                        Icon(Icons.Default.Edit, "Edit ${project.name}", tint = muted, modifier = Modifier.size(18.dp))
+                    }
                 }
                 if (project.id in expanded) children.forEach { task ->
-                    Box(Modifier.padding(start = 18.dp)) { TaskRow(task, data, now, onToggle) }
+                    Box(Modifier.padding(start = 18.dp)) { TaskRow(task, data, now, onToggle, onEditTask) }
                 }
             }
         }
@@ -175,7 +210,8 @@ private fun TasksScreen(data: WorkSnapshot, now: Long, onToggle: (Long) -> Unit,
 }
 
 @Composable
-private fun TaskRow(task: WorkTask, data: WorkSnapshot, now: Long, onToggle: (Long) -> Unit) {
+private fun TaskRow(task: WorkTask, data: WorkSnapshot, now: Long, onToggle: (Long) -> Unit,
+    onEdit: (WorkTask) -> Unit) {
     val active = data.running?.taskId == task.id
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)
         .background(if (active) accent else panel, RoundedCornerShape(10.dp)).padding(end = 12.dp),
@@ -187,6 +223,10 @@ private fun TaskRow(task: WorkTask, data: WorkSnapshot, now: Long, onToggle: (Lo
         Text(task.name, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
             color = if (active) bg else Color.White)
         Text(duration(tracked(task.id, data, now)), color = if (active) bg else muted, fontSize = 12.sp)
+        IconButton(onClick = { onEdit(task) }) {
+            Icon(Icons.Default.Edit, "Edit ${task.name}", tint = if (active) bg else muted,
+                modifier = Modifier.size(17.dp))
+        }
     }
 }
 
@@ -218,6 +258,29 @@ private fun TimelineScreen(data: WorkSnapshot, onEdit: (WorkSession) -> Unit) {
 
 @Composable
 private fun ReportsScreen(data: WorkSnapshot, onEdit: (WorkSession) -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var pendingReport by remember { mutableStateOf<ReportDocument?>(null) }
+    var exportError by remember { mutableStateOf<String?>(null) }
+    val createPdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        val report = pendingReport
+        pendingReport = null
+        if (uri != null && report != null) scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val stream = requireNotNull(context.contentResolver.openOutputStream(uri))
+                    stream.use { writeReportPdf(report, it) }
+                }
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "application/pdf"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    clipData = ClipData.newUri(context.contentResolver, "TimeTally report", uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(Intent.createChooser(send, "Send report"))
+            } catch (e: Exception) { exportError = e.message ?: "Could not export PDF" }
+        }
+    }
     var period by remember { mutableStateOf(Period.Year) }
     var anchor by remember { mutableStateOf(LocalDate.now()) }
     var projectId by remember { mutableStateOf<Long?>(null) }
@@ -253,6 +316,12 @@ private fun ReportsScreen(data: WorkSnapshot, onEdit: (WorkSession) -> Unit) {
             }, label = { Text(option.name) }) }
         } }
         item { PeriodPicker(title, { anchor = shift(anchor, period, -1) }, { anchor = shift(anchor, period, 1) }) }
+        item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(enabled = visible.isNotEmpty(), onClick = {
+                pendingReport = ReportDocument(title, from, until, visible, data.tasks)
+                createPdf.launch("TimeTally-${start}-${period.name.lowercase(Locale.ENGLISH)}.pdf")
+            }) { Text("Export PDF") }
+        } }
         if (projectId != null || taskId != null) item { Text(
             "All tasks & projects  ›  ${data.projects.firstOrNull { it.id == projectId }?.name.orEmpty()}" +
                 (taskId?.let { id -> data.tasks.firstOrNull { it.id == id }?.name?.let { "  ›  $it" } } ?: ""),
@@ -304,6 +373,9 @@ private fun ReportsScreen(data: WorkSnapshot, onEdit: (WorkSession) -> Unit) {
         }
         if (visible.isEmpty()) item { Text("No sessions in this period.", color = muted) }
     }
+    exportError?.let { message -> AlertDialog(onDismissRequest = { exportError = null },
+        title = { Text("Export failed") }, text = { Text(message) },
+        confirmButton = { TextButton(onClick = { exportError = null }) { Text("OK") } }) }
 }
 
 @Composable
@@ -374,12 +446,16 @@ private fun SessionRow(session: WorkSession, task: WorkTask, onEdit: (WorkSessio
 
 @Composable
 private fun AddDialog(mode: String, projects: List<Project>, dismiss: () -> Unit,
+    existingTask: WorkTask? = null, existingProject: Project? = null,
     save: (String, Long?, Long, Int) -> Unit) {
-    var name by remember(mode) { mutableStateOf("") }
-    var rate by remember(mode) { mutableStateOf("0") }
-    var projectId by remember(mode) { mutableStateOf<Long?>(null) }
-    var color by remember(mode) { mutableStateOf(palette.first()) }
-    AlertDialog(onDismissRequest = dismiss, title = { Text("New $mode") }, text = { Column(
+    var name by remember(mode, existingTask?.id, existingProject?.id) {
+        mutableStateOf(existingTask?.name ?: existingProject?.name ?: "") }
+    var rate by remember(mode, existingTask?.id) { mutableStateOf((existingTask?.hourlyRateCents?.div(100) ?: 0).toString()) }
+    var projectId by remember(mode, existingTask?.id) { mutableStateOf(existingTask?.projectId) }
+    var color by remember(mode, existingTask?.id, existingProject?.id) {
+        mutableStateOf(existingTask?.let { Color(it.color) } ?: existingProject?.let { Color(it.color) } ?: palette.first()) }
+    AlertDialog(onDismissRequest = dismiss,
+        title = { Text(if (existingTask != null || existingProject != null) "Edit $mode" else "New $mode") }, text = { Column(
         Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())) {
         OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
         if (mode == "Task") {
@@ -409,8 +485,9 @@ private fun EditDialog(session: WorkSession, tasks: List<WorkTask>, dismiss: () 
     var start by remember(session.id) { mutableStateOf(dateTime(session.startMillis)) }
     var end by remember(session.id) { mutableStateOf(dateTime(session.endMillis)) }
     var billing by remember(session.id) { mutableStateOf(session.billingStatus) }
+    var confirmDelete by remember(session.id) { mutableStateOf(false) }
     val startMs = parseDateTime(start); val endMs = parseDateTime(end)
-    AlertDialog(onDismissRequest = dismiss, title = { Text("Edit session") }, text = { Column(
+    AlertDialog(onDismissRequest = dismiss, title = { Text(if (session.id < 0) "New session" else "Edit session") }, text = { Column(
         Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())) {
         Text("Task", color = muted)
         tasks.forEach { task -> FilterChip(taskId == task.id, onClick = { taskId = task.id },
@@ -431,8 +508,13 @@ private fun EditDialog(session: WorkSession, tasks: List<WorkTask>, dismiss: () 
             endMillis = endMs!!, description = note, billingStatus = billing,
             hourlyRateCents = if (taskId == session.taskId) session.hourlyRateCents
                 else tasks.first { it.id == taskId }.hourlyRateCents)) }) { Text("Save") } },
-        dismissButton = { Row { TextButton(onClick = delete) { Text("Delete", color = orange) }
+        dismissButton = { Row { if (session.id >= 0) TextButton(onClick = { confirmDelete = true }) { Text("Delete", color = orange) }
             TextButton(onClick = dismiss) { Text("Cancel") } } })
+    if (confirmDelete) AlertDialog(onDismissRequest = { confirmDelete = false },
+        title = { Text("Delete session?") },
+        text = { Text("This tracked time will be removed from reports.") },
+        confirmButton = { TextButton(onClick = delete) { Text("Delete", color = orange) } },
+        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } })
 }
 
 @Composable

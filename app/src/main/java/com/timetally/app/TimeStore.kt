@@ -77,6 +77,23 @@ class TimeStore(context: Context) : SQLiteOpenHelper(context, "timetally.db", nu
         })
     }
 
+    fun updateProject(id: Long, name: String, color: Int) {
+        require(name.isNotBlank())
+        val changed = writableDatabase.update("projects", ContentValues().apply {
+            put("name", name.trim()); put("color", color)
+        }, "id = ?", arrayOf(id.toString()))
+        check(changed == 1)
+    }
+
+    fun updateTask(id: Long, name: String, projectId: Long?, color: Int, hourlyRateCents: Long) {
+        require(name.isNotBlank() && hourlyRateCents >= 0)
+        val changed = writableDatabase.update("tasks", ContentValues().apply {
+            put("name", name.trim()); put("project_id", projectId); put("color", color)
+            put("hourly_rate_cents", hourlyRateCents)
+        }, "id = ?", arrayOf(id.toString()))
+        check(changed == 1)
+    }
+
     fun start(taskId: Long, atMillis: Long) = transaction { db ->
         finishRunning(db, atMillis)
         db.insertOrThrow("running_timer", null, ContentValues().apply {
@@ -114,6 +131,23 @@ class TimeStore(context: Context) : SQLiteOpenHelper(context, "timetally.db", nu
             put("hourly_rate_cents", session.hourlyRateCents)
         }, "id = ?", arrayOf(session.id.toString()))
         check(count == 1)
+    }
+
+    fun addSession(taskId: Long, startMillis: Long, endMillis: Long,
+        description: String, billingStatus: BillingStatus) {
+        require(endMillis > startMillis)
+        transaction { db ->
+            val rate = db.rawQuery("SELECT hourly_rate_cents FROM tasks WHERE id = ?",
+                arrayOf(taskId.toString())).use { cursor ->
+                require(cursor.moveToFirst()) { "Task no longer exists" }
+                cursor.getLong(0)
+            }
+            db.insertOrThrow("sessions", null, ContentValues().apply {
+                put("task_id", taskId); put("start_millis", startMillis)
+                put("end_millis", endMillis); put("description", description)
+                put("billing_status", billingStatus.name); put("hourly_rate_cents", rate)
+            })
+        }
     }
 
     fun deleteSession(id: Long) { writableDatabase.delete("sessions", "id = ?", arrayOf(id.toString())) }
