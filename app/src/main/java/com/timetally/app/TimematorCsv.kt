@@ -75,8 +75,9 @@ fun parseTimematorCsv(text: String): TimematorCsv {
             val start = Math.multiplyExact(value("unix_begin").trim().toLong(), 1_000L)
             val end = Math.multiplyExact(value("unix_end").trim().toLong(), 1_000L)
             require(start > 0 && end > start) { "End must be after start" }
-            val rate = if ("hourly_rate" in columns) {
-                BigDecimal(value("hourly_rate").trim().replace(',', '.')).movePointRight(2)
+            val rawRate = value("hourly_rate").trim()
+            val rate = if (rawRate.isNotEmpty()) {
+                BigDecimal(rawRate.replace(',', '.')).movePointRight(2)
                     .setScale(0, RoundingMode.HALF_UP).longValueExact()
             } else 0L
             require(rate >= 0) { "Hourly rate cannot be negative" }
@@ -89,7 +90,12 @@ fun parseTimematorCsv(text: String): TimematorCsv {
             TimematorEntry(ImportPath(project, task), start, end, rate, billing, value("notes"))
         } catch (e: Exception) { throw IllegalArgumentException("CSV row $line: ${e.message}", e) }
     }
-    return TimematorCsv(entries, warnings)
+    val blankRates = columns["hourly_rate"]?.let { column ->
+        rows.drop(1).count { it[column].isBlank() }
+    } ?: 0
+    return TimematorCsv(entries, warnings + if (blankRates > 0) {
+        listOf("$blankRates sessions have no hourly rate and will use 0 CZK.")
+    } else emptyList())
 }
 
 private fun csvRows(text: String, delimiter: Char): List<List<String>> {

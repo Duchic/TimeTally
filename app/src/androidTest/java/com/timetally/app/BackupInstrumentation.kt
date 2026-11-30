@@ -8,6 +8,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Bundle
 import org.json.JSONObject
+import java.io.File
 
 /** Uses a separate temporary database, leaving the user's timetally.db untouched. */
 class BackupInstrumentation : Instrumentation() {
@@ -66,6 +67,13 @@ Line two"""".trimIndent()
                     check(repeated.newSessions == 0 && repeated.duplicates == 2)
                     check(store.snapshot() == imported)
 
+                    val noRate = parseTimematorCsv("""unix_begin;unix_end;folder;task;hourly_rate;billing_status;notes
+1700000400;1700000460;Client;Unrated;;;
+""".trimIndent())
+                    check(noRate.entries.single().hourlyRateCents == 0L)
+                    check(noRate.entries.single().billingStatus == BillingStatus.Unbilled)
+                    check(noRate.warnings.any { "no hourly rate" in it })
+
                     store.addTask("Standalone", null, -1, 0)
                     val standaloneId = store.snapshot().tasks.first { it.name == "Standalone" }.id
                     store.addSession(standaloneId, 1_700_000_400_000, 1_700_000_460_000,
@@ -99,6 +107,25 @@ Line two"""".trimIndent()
                         } finally {
                             TimerNotification.sync(testContext, userSnapshot)
                         }
+                    }
+                    val exportNames = listOfNotNull(arguments?.getString("csv1"), arguments?.getString("csv2"))
+                    if (exportNames.isNotEmpty()) {
+                        val csvDatabase = "csv-instrumentation.db"
+                        testContext.deleteDatabase(csvDatabase)
+                        try {
+                            TimeStore(testContext, csvDatabase).use { store ->
+                                val exports = exportNames.map { name ->
+                                    File(testContext.filesDir, name).inputStream().use { input ->
+                                        parseTimematorCsv(readTimematorCsvText(input))
+                                    }
+                                }
+                                exports.forEach { csv -> store.importTimemator(csv) }
+                                val importedSessions = store.snapshot().sessions.size
+                                check(importedSessions == exports.sumOf { it.entries.size })
+                                exports.forEach { csv -> check(store.importTimemator(csv).newSessions == 0) }
+                                result.putString("realCsv", "${exports.size} files, $importedSessions sessions")
+                            }
+                        } finally { testContext.deleteDatabase(csvDatabase) }
                     }
                 } finally { testContext.deleteDatabase(testDatabase) }
                 "Backup, Timemator import and deletion checks passed"
