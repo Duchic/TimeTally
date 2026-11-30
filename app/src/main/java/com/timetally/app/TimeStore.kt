@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import java.util.Locale
 
 data class Project(val id: Long, val name: String, val color: Int)
 data class WorkTask(val id: Long, val projectId: Long?, val name: String, val color: Int, val hourlyRateCents: Long)
@@ -152,6 +153,58 @@ class TimeStore(context: Context, dbName: String = "timetally.db") :
     }
 
     fun deleteSession(id: Long) { writableDatabase.delete("sessions", "id = ?", arrayOf(id.toString())) }
+
+    fun importTimemator(csv: TimematorCsv): TimematorPreview {
+        val current = snapshot()
+        val preview = previewTimematorImport(current, csv)
+        val pending = pendingTimematorEntries(current, csv)
+        if (pending.isEmpty()) return preview
+        val colors = intArrayOf(0xFF369AF6.toInt(), 0xFFFF981C.toInt(),
+            0xFFC64BEB.toInt(), 0xFF77D397.toInt(), 0xFF5CDDD9.toInt())
+        val projectIds = current.projects.associate { it.name.trim().lowercase(Locale.ROOT) to it.id }
+            .toMutableMap()
+        val projectColors = current.projects.associate { it.id to it.color }.toMutableMap()
+        val projectNameById = current.projects.associate { it.id to it.name }
+        val taskIds = current.tasks.associate { task ->
+            ImportPath(task.projectId?.let(projectNameById::get), task.name).normalized() to task.id
+        }.toMutableMap()
+        val latestRates = csv.entries.groupBy { it.path.normalized() }.mapValues { (_, entries) ->
+            entries.maxBy { it.startMillis }.hourlyRateCents
+        }
+        transaction { db ->
+            pending.forEach { entry ->
+                val projectId = entry.path.project?.let { projectName ->
+                    val key = projectName.lowercase(Locale.ROOT)
+                    projectIds[key] ?: run {
+                        val color = colors[projectIds.size % colors.size]
+                        val id = db.insertOrThrow("projects", null, ContentValues().apply {
+                            put("name", projectName); put("color", color)
+                        })
+                        projectIds[key] = id
+                        projectColors[id] = color
+                        id
+                    }
+                }
+                val path = entry.path.normalized()
+                val taskId = taskIds[path] ?: run {
+                    val color = projectId?.let(projectColors::get) ?: colors[taskIds.size % colors.size]
+                    val id = db.insertOrThrow("tasks", null, ContentValues().apply {
+                        put("project_id", projectId); put("name", entry.path.task)
+                        put("color", color); put("hourly_rate_cents", latestRates.getValue(path))
+                    })
+                    taskIds[path] = id
+                    id
+                }
+                db.insertOrThrow("sessions", null, ContentValues().apply {
+                    put("task_id", taskId); put("start_millis", entry.startMillis)
+                    put("end_millis", entry.endMillis); put("description", entry.notes)
+                    put("billing_status", entry.billingStatus.name)
+                    put("hourly_rate_cents", entry.hourlyRateCents)
+                })
+            }
+        }
+        return preview
+    }
 
     fun restoreBackup(backup: TimeBackup) = transaction { db ->
         db.delete("running_timer", null, null)

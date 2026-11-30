@@ -41,9 +41,29 @@ class BackupInstrumentation : Instrumentation() {
                     val duplicateProject = parsed.copy(projects = parsed.projects + parsed.projects.first())
                     check(runCatching { store.restoreBackup(duplicateProject) }.isFailure)
                     check(store.snapshot() == original)
+
+                    val csvText = """unix_begin;unix_end;folder;task;hourly_rate;billing_status;notes
+1700000200;1700000260;"Client ";"Design ";1500.00;paid;"Review; approved"
+1700000300;1700000360;Client;Build;900.00;billed;"Line one
+Line two"""".trimIndent()
+                    val csv = parseTimematorCsv(csvText)
+                    val plan = previewTimematorImport(store.snapshot(), csv)
+                    check(plan.newProjects.isEmpty() && plan.newTasks.size == 1 &&
+                        plan.newSessions == 2 && plan.duplicates == 0)
+                    store.importTimemator(csv)
+                    val imported = store.snapshot()
+                    check(imported.projects.size == 1 && imported.tasks.size == 2 && imported.sessions.size == 3)
+                    check(imported.tasks.first { it.name == "Design" }.hourlyRateCents == 125_000L)
+                    check(imported.tasks.first { it.name == "Build" }.hourlyRateCents == 90_000L)
+                    check(imported.sessions.first { it.description == "Review; approved" }
+                        .hourlyRateCents == 150_000L)
+                    check(imported.sessions.any { it.description == "Line one\nLine two" })
+                    val repeated = store.importTimemator(csv)
+                    check(repeated.newSessions == 0 && repeated.duplicates == 2)
+                    check(store.snapshot() == imported)
                     }
                 } finally { testContext.deleteDatabase(testDatabase) }
-                "Backup round trip, validation and transaction rollback passed"
+                "Backup and Timemator import checks passed"
             } catch (e: Throwable) {
                 result.putString("error", e.stackTraceToString())
                 finish(Activity.RESULT_CANCELED, result)

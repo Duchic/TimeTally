@@ -143,11 +143,17 @@ private fun TimeTallyApp() {
                     onEditTask = { taskToEdit = it }, onEditProject = { projectToEdit = it })
                 Tab.Timeline -> TimelineScreen(data) { edit = it }
                 Tab.Reports -> ReportsScreen(data) { edit = it }
-                Tab.Settings -> SettingsScreen(data) { backup ->
-                    mutex.withLock {
+                Tab.Settings -> SettingsScreen(data,
+                    onRestore = { backup -> mutex.withLock {
                         data = withContext(Dispatchers.IO) { store.restoreBackup(backup); store.snapshot() }
-                    }
-                }
+                    } },
+                    onImport = { csv -> mutex.withLock {
+                        withContext(Dispatchers.IO) {
+                            val result = store.importTimemator(csv)
+                            data = store.snapshot()
+                            result
+                        }
+                    } })
             }
         }
     }
@@ -539,11 +545,13 @@ private fun EditDialog(session: WorkSession, tasks: List<WorkTask>, dismiss: () 
 }
 
 @Composable
-private fun SettingsScreen(data: WorkSnapshot, onRestore: suspend (TimeBackup) -> Unit) {
+private fun SettingsScreen(data: WorkSnapshot, onRestore: suspend (TimeBackup) -> Unit,
+    onImport: suspend (TimematorCsv) -> TimematorPreview) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     var pendingExport by remember { mutableStateOf<WorkSnapshot?>(null) }
     var pendingRestore by remember { mutableStateOf<TimeBackup?>(null) }
+    var pendingTimemator by remember { mutableStateOf<Pair<TimematorCsv, TimematorPreview>?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     fun countLabel(count: Int, singular: String) =
@@ -572,6 +580,17 @@ private fun SettingsScreen(data: WorkSnapshot, onRestore: suspend (TimeBackup) -
             } catch (e: Exception) { notice = e.message ?: "Could not read backup" }
         }
     }
+    val openTimemator = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            try {
+                val csv = withContext(Dispatchers.IO) {
+                    val input = requireNotNull(context.contentResolver.openInputStream(uri))
+                    input.use { parseTimematorCsv(readTimematorCsvText(it)) }
+                }
+                pendingTimemator = csv to previewTimematorImport(data, csv)
+            } catch (e: Exception) { notice = e.message ?: "Could not read Timemator CSV" }
+        }
+    }
     Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("Language", color = muted); Text("English", fontSize = 18.sp)
         Spacer(Modifier.height(22.dp)); Text("Currency", color = muted); Text("CZK", fontSize = 18.sp)
@@ -593,6 +612,14 @@ private fun SettingsScreen(data: WorkSnapshot, onRestore: suspend (TimeBackup) -
                 openBackup.launch(arrayOf("application/json", "text/plain"))
             }) { Text("Restore backup") }
         }
+        Spacer(Modifier.height(30.dp))
+        Text("Import from Timemator", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        Text("Add projects, tasks and sessions from a Timemator CSV export. " +
+            "Existing sessions with the same task and time range are skipped.", color = muted)
+        Spacer(Modifier.height(12.dp))
+        OutlinedButton(enabled = !busy, onClick = { openTimemator.launch(arrayOf("*/*")) }) {
+            Text("Choose CSV file")
+        }
     }
     pendingRestore?.let { backup -> AlertDialog(onDismissRequest = { pendingRestore = null },
         title = { Text("Restore backup?") },
@@ -610,8 +637,42 @@ private fun SettingsScreen(data: WorkSnapshot, onRestore: suspend (TimeBackup) -
             }
         }) { Text("Replace data", color = orange) } },
         dismissButton = { TextButton(onClick = { pendingRestore = null }) { Text("Cancel") } }) }
+    pendingTimemator?.let { (csv, preview) -> AlertDialog(
+        onDismissRequest = { pendingTimemator = null },
+        title = { Text("Import Timemator data?") },
+        text = { Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())) {
+            Text("${csv.entries.size} CSV rows · ${preview.newSessions} new sessions · " +
+                "${preview.duplicates} duplicates skipped")
+            Text("${countLabel(preview.newProjects.size, "project")} and " +
+                "${countLabel(preview.newTasks.size, "task")} will be created.",
+                modifier = Modifier.padding(top = 10.dp))
+            if (preview.newProjects.isNotEmpty()) Text(
+                "Projects: ${preview.newProjects.take(8).joinToString()}" +
+                    if (preview.newProjects.size > 8) "…" else "",
+                color = muted, modifier = Modifier.padding(top = 10.dp))
+            if (preview.newTasks.isNotEmpty()) Text(
+                "Tasks: ${preview.newTasks.take(8).joinToString()}" +
+                    if (preview.newTasks.size > 8) "…" else "",
+                color = muted, modifier = Modifier.padding(top = 8.dp))
+            preview.warnings.forEach { Text(it, color = orange, modifier = Modifier.padding(top = 8.dp)) }
+            Text("Existing projects, tasks and sessions will not be changed.",
+                color = muted, modifier = Modifier.padding(top = 12.dp))
+        } },
+        confirmButton = { TextButton(enabled = !busy && preview.newSessions > 0, onClick = {
+            busy = true
+            scope.launch {
+                try {
+                    val result = onImport(csv)
+                    pendingTimemator = null
+                    notice = "Imported ${countLabel(result.newSessions, "session")}; " +
+                        "skipped ${result.duplicates} duplicates."
+                } catch (e: Exception) { notice = e.message ?: "Could not import Timemator CSV" }
+                finally { busy = false }
+            }
+        }) { Text("Import") } },
+        dismissButton = { TextButton(onClick = { pendingTimemator = null }) { Text("Cancel") } }) }
     notice?.let { message -> AlertDialog(onDismissRequest = { notice = null },
-        title = { Text("Backup") }, text = { Text(message) },
+        title = { Text("TimeTally") }, text = { Text(message) },
         confirmButton = { TextButton(onClick = { notice = null }) { Text("OK") } }) }
 }
 
