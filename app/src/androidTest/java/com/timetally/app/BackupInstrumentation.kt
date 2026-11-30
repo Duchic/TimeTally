@@ -2,6 +2,10 @@ package com.timetally.app
 
 import android.app.Activity
 import android.app.Instrumentation
+import android.app.Notification
+import android.app.NotificationManager
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Bundle
 import org.json.JSONObject
 
@@ -62,8 +66,28 @@ Line two"""".trimIndent()
                     check(repeated.newSessions == 0 && repeated.duplicates == 2)
                     check(store.snapshot() == imported)
                     }
+                    if (testContext.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+                        PackageManager.PERMISSION_GRANTED) {
+                        val notificationManager = testContext.getSystemService(NotificationManager::class.java)
+                        val running = WorkSnapshot(
+                            tasks = listOf(WorkTask(1, null, "Notification check", -1, 0)),
+                            running = RunningTimer(1, System.currentTimeMillis() - 60_000),
+                        )
+                        val userSnapshot = TimeStore(testContext).use { it.snapshot() }
+                        try {
+                            TimerNotification.sync(testContext, running)
+                            val notification = notificationManager.activeNotifications
+                                .firstOrNull { it.id == 1 }?.notification
+                            check(notification != null)
+                            check(notification.flags and Notification.FLAG_ONGOING_EVENT != 0)
+                            check(notification.`when` == running.running!!.startMillis)
+                            check(notification.actions?.singleOrNull()?.title == "Stop")
+                        } finally {
+                            TimerNotification.sync(testContext, userSnapshot)
+                        }
+                    }
                 } finally { testContext.deleteDatabase(testDatabase) }
-                "Backup and Timemator import checks passed"
+                "Backup, Timemator import and timer notification checks passed"
             } catch (e: Throwable) {
                 result.putString("error", e.stackTraceToString())
                 finish(Activity.RESULT_CANCELED, result)

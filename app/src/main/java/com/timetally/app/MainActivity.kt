@@ -1,8 +1,14 @@
 package com.timetally.app
 
 import android.os.Bundle
+import android.os.Build
+import android.Manifest
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.ClipData
+import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
@@ -55,16 +61,38 @@ private val clockFormat = DateTimeFormatter.ofPattern("HH:mm")
 private val dayFormat = DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.ENGLISH)
 
 class MainActivity : ComponentActivity() {
+    private var refreshVersion by mutableIntStateOf(0)
+    fun refreshTimer() { refreshVersion++ }
+    private val timerChanged = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) { refreshVersion++ }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(timerChanged, IntentFilter(ACTION_TIMER_CHANGED), RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(timerChanged, IntentFilter(ACTION_TIMER_CHANGED))
+        }
         setContent { MaterialTheme(colorScheme = darkColorScheme(
             background = bg, surface = bg, surfaceContainer = panel, primary = accent, onPrimary = bg,
-        )) { TimeTallyApp() } }
+        )) { TimeTallyApp(refreshVersion) } }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshVersion++
+    }
+
+    override fun onDestroy() {
+        unregisterReceiver(timerChanged)
+        super.onDestroy()
     }
 }
 
 @Composable
-private fun TimeTallyApp() {
+private fun TimeTallyApp(refreshVersion: Int) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val store = remember { TimeStore(context.applicationContext) }
     DisposableEffect(store) { onDispose { store.close() } }
@@ -78,11 +106,18 @@ private fun TimeTallyApp() {
     var taskToEdit by remember { mutableStateOf<WorkTask?>(null) }
     var projectToEdit by remember { mutableStateOf<Project?>(null) }
     var edit by remember { mutableStateOf<WorkSession?>(null) }
+    val notificationPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) (context as? MainActivity)?.refreshTimer()
+    }
     val now by produceState(System.currentTimeMillis()) {
         while (true) { value = System.currentTimeMillis(); delay(1_000) }
     }
-    LaunchedEffect(store) {
-        try { data = withContext(Dispatchers.IO) { store.snapshot() } }
+    LaunchedEffect(store, refreshVersion) {
+        try {
+            data = withContext(Dispatchers.IO) { store.snapshot() }
+            TimerNotification.sync(context, data)
+        }
         catch (e: Exception) { error = e.message ?: "Could not open data" }
         finally { loading = false }
     }
@@ -90,6 +125,7 @@ private fun TimeTallyApp() {
         scope.launch {
             try {
                 mutex.withLock { data = withContext(Dispatchers.IO) { action(); store.snapshot() } }
+                TimerNotification.sync(context, data)
                 error = null
             } catch (e: Exception) { error = e.message ?: "Could not save" }
         }
@@ -136,10 +172,17 @@ private fun TimeTallyApp() {
         Box(Modifier.fillMaxSize().padding(padding)) {
             if (loading) Text("Loading…", Modifier.padding(20.dp))
             else when (tab) {
-                Tab.Tasks -> TasksScreen(data, now, onToggle = { id -> change {
-                    if (data.running?.taskId == id) store.stop(System.currentTimeMillis())
-                    else store.start(id, System.currentTimeMillis())
-                } }, onAddProject = { add = "Project" },
+                Tab.Tasks -> TasksScreen(data, now, onToggle = { id ->
+                    val starting = data.running?.taskId != id
+                    change {
+                        if (starting) store.start(id, System.currentTimeMillis())
+                        else store.stop(System.currentTimeMillis())
+                    }
+                    if (starting && Build.VERSION.SDK_INT >= 33 &&
+                        context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                }, onAddProject = { add = "Project" },
                     onEditTask = { taskToEdit = it }, onEditProject = { projectToEdit = it })
                 Tab.Timeline -> TimelineScreen(data) { edit = it }
                 Tab.Reports -> ReportsScreen(data) { edit = it }
