@@ -26,8 +26,9 @@ On this development machine, `local.properties` points to the SDK used by the ea
 - Add a session manually from Timeline or Reports.
 - Switch Reports between Day, Week, Month and Year, browse periods, filter groups and drill down from a project to its tasks. Totals and chart bars come from saved sessions.
 - Export the current report selection as a PDF and open Android's share sheet to send it to a client.
+- Export a JSON backup from Settings and restore it after reviewing the project, task and session counts. Restore replaces local data in one database transaction. Stop the timer before either action.
 - All data stays on the device in SQLite. A session saves the task's hourly rate at the time it was recorded.
 
-Next: CSV export, backups, and Android device testing.
+Next: CSV export, task/project archiving, and more detailed report totals.
 
 The HTML design explorations remain in `design/` for reference.

@@ -26,7 +26,8 @@ data class WorkSnapshot(
 )
 
 /** All writes are transactions. Only one timer may exist at a time. */
-class TimeStore(context: Context) : SQLiteOpenHelper(context, "timetally.db", null, 1) {
+class TimeStore(context: Context, dbName: String = "timetally.db") :
+    SQLiteOpenHelper(context, dbName, null, 1) {
     override fun onConfigure(db: SQLiteDatabase) { db.setForeignKeyConstraintsEnabled(true) }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -151,6 +152,26 @@ class TimeStore(context: Context) : SQLiteOpenHelper(context, "timetally.db", nu
     }
 
     fun deleteSession(id: Long) { writableDatabase.delete("sessions", "id = ?", arrayOf(id.toString())) }
+
+    fun restoreBackup(backup: TimeBackup) = transaction { db ->
+        db.delete("running_timer", null, null)
+        db.delete("sessions", null, null)
+        db.delete("tasks", null, null)
+        db.delete("projects", null, null)
+        backup.projects.forEach { project -> db.insertOrThrow("projects", null, ContentValues().apply {
+            put("id", project.id); put("name", project.name); put("color", project.color)
+        }) }
+        backup.tasks.forEach { task -> db.insertOrThrow("tasks", null, ContentValues().apply {
+            put("id", task.id); put("project_id", task.projectId); put("name", task.name)
+            put("color", task.color); put("hourly_rate_cents", task.hourlyRateCents)
+        }) }
+        backup.sessions.forEach { session -> db.insertOrThrow("sessions", null, ContentValues().apply {
+            put("id", session.id); put("task_id", session.taskId)
+            put("start_millis", session.startMillis); put("end_millis", session.endMillis)
+            put("description", session.description); put("billing_status", session.billingStatus.name)
+            put("hourly_rate_cents", session.hourlyRateCents)
+        }) }
+    }
 
     private inline fun transaction(block: (SQLiteDatabase) -> Unit) {
         val db = writableDatabase

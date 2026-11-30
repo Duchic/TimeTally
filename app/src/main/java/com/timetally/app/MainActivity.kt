@@ -143,7 +143,11 @@ private fun TimeTallyApp() {
                     onEditTask = { taskToEdit = it }, onEditProject = { projectToEdit = it })
                 Tab.Timeline -> TimelineScreen(data) { edit = it }
                 Tab.Reports -> ReportsScreen(data) { edit = it }
-                Tab.Settings -> SettingsScreen(data)
+                Tab.Settings -> SettingsScreen(data) { backup ->
+                    mutex.withLock {
+                        data = withContext(Dispatchers.IO) { store.restoreBackup(backup); store.snapshot() }
+                    }
+                }
             }
         }
     }
@@ -535,15 +539,80 @@ private fun EditDialog(session: WorkSession, tasks: List<WorkTask>, dismiss: () 
 }
 
 @Composable
-private fun SettingsScreen(data: WorkSnapshot) {
-    Column(Modifier.padding(20.dp)) {
+private fun SettingsScreen(data: WorkSnapshot, onRestore: suspend (TimeBackup) -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var pendingExport by remember { mutableStateOf<WorkSnapshot?>(null) }
+    var pendingRestore by remember { mutableStateOf<TimeBackup?>(null) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    fun countLabel(count: Int, singular: String) =
+        "$count $singular${if (count == 1) "" else "s"}"
+    val createBackup = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val snapshot = pendingExport
+        pendingExport = null
+        if (uri != null && snapshot != null) scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val output = requireNotNull(context.contentResolver.openOutputStream(uri))
+                    output.bufferedWriter().use { it.write(backupToJson(snapshot)) }
+                }
+                notice = "Backup saved"
+            } catch (e: Exception) { notice = e.message ?: "Could not save backup" }
+        }
+    }
+    val openBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            try {
+                pendingRestore = withContext(Dispatchers.IO) {
+                    val input = requireNotNull(context.contentResolver.openInputStream(uri))
+                    input.use { parseTimeBackup(readBackupText(it)) }
+                }
+            } catch (e: Exception) { notice = e.message ?: "Could not read backup" }
+        }
+    }
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("Language", color = muted); Text("English", fontSize = 18.sp)
         Spacer(Modifier.height(22.dp)); Text("Currency", color = muted); Text("CZK", fontSize = 18.sp)
         Spacer(Modifier.height(22.dp)); Text("Default billing status", color = muted)
         Text("Unbilled", fontSize = 18.sp)
         Spacer(Modifier.height(22.dp)); Text("Local data", color = muted)
-        Text("${data.projects.size} projects · ${data.tasks.size} tasks · ${data.sessions.size} sessions")
+        Text(listOf(countLabel(data.projects.size, "project"), countLabel(data.tasks.size, "task"),
+            countLabel(data.sessions.size, "session")).joinToString(" · "))
+        Spacer(Modifier.height(22.dp)); Text("Backup", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+        Text("Save your projects, tasks and completed sessions to a JSON file.", color = muted)
+        if (data.running != null) Text("Stop the timer before backing up or restoring data.", color = orange)
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(enabled = data.running == null && !busy, onClick = {
+                pendingExport = data
+                createBackup.launch("TimeTally-backup-${LocalDate.now()}.json")
+            }) { Text("Export backup") }
+            OutlinedButton(enabled = data.running == null && !busy, onClick = {
+                openBackup.launch(arrayOf("application/json", "text/plain"))
+            }) { Text("Restore backup") }
+        }
     }
+    pendingRestore?.let { backup -> AlertDialog(onDismissRequest = { pendingRestore = null },
+        title = { Text("Restore backup?") },
+        text = { Text("This will replace the current " +
+            "${countLabel(data.projects.size, "project")}, ${countLabel(data.tasks.size, "task")} and " +
+            "${countLabel(data.sessions.size, "session")} with " +
+            "${countLabel(backup.projects.size, "project")}, ${countLabel(backup.tasks.size, "task")} and " +
+            "${countLabel(backup.sessions.size, "session")} from the backup.") },
+        confirmButton = { TextButton(enabled = !busy && data.running == null, onClick = {
+            busy = true
+            scope.launch {
+                try { onRestore(backup); pendingRestore = null; notice = "Backup restored" }
+                catch (e: Exception) { notice = e.message ?: "Could not restore backup" }
+                finally { busy = false }
+            }
+        }) { Text("Replace data", color = orange) } },
+        dismissButton = { TextButton(onClick = { pendingRestore = null }) { Text("Cancel") } }) }
+    notice?.let { message -> AlertDialog(onDismissRequest = { notice = null },
+        title = { Text("Backup") }, text = { Text(message) },
+        confirmButton = { TextButton(onClick = { notice = null }) { Text("OK") } }) }
 }
 
 @Composable private fun Metric(label: String, value: String) {
