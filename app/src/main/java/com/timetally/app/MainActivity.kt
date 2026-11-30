@@ -271,7 +271,6 @@ private fun TasksScreen(data: WorkSnapshot, now: Long, onToggle: (Long) -> Unit,
     LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
         item { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("ALL TASKS", color = muted, fontSize = 11.sp)
-            Text(" · Swipe left to delete", color = muted, fontSize = 11.sp)
             Spacer(Modifier.weight(1f)); TextButton(onClick = onAddProject) { Text("+ Project") }
         } }
         items(data.tasks.filter { it.projectId == null }, key = { "task-${it.id}" }) { task ->
@@ -325,13 +324,7 @@ private fun SwipeDeleteRow(onDelete: () -> Unit, content: @Composable () -> Unit
         }
     }
     SwipeToDismissBox(state = state, enableDismissFromStartToEnd = false,
-        backgroundContent = {
-            Box(Modifier.fillMaxSize().padding(vertical = 4.dp)
-                .background(Color(0xFF87373C), RoundedCornerShape(10.dp))
-                .padding(end = 20.dp), contentAlignment = Alignment.CenterEnd) {
-                Text("Delete", color = Color.White, fontWeight = FontWeight.SemiBold)
-            }
-        }, content = { content() })
+        backgroundContent = {}, content = { content() })
 }
 
 @Composable
