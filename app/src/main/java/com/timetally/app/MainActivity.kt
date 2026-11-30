@@ -56,6 +56,10 @@ private val muted = Color(0xFFADB0B8)
 private val palette = listOf(blue, orange, purple, green, accent)
 private enum class Tab { Tasks, Timeline, Reports, Settings }
 private enum class Period { Day, Week, Month, Year }
+private sealed interface DeleteTarget {
+    data class Task(val task: WorkTask) : DeleteTarget
+    data class Project(val project: com.timetally.app.Project) : DeleteTarget
+}
 private val editFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 private val clockFormat = DateTimeFormatter.ofPattern("HH:mm")
 private val dayFormat = DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.ENGLISH)
@@ -105,6 +109,7 @@ private fun TimeTallyApp(refreshVersion: Int) {
     var add by remember { mutableStateOf<String?>(null) }
     var taskToEdit by remember { mutableStateOf<WorkTask?>(null) }
     var projectToEdit by remember { mutableStateOf<Project?>(null) }
+    var deleteTarget by remember { mutableStateOf<DeleteTarget?>(null) }
     var edit by remember { mutableStateOf<WorkSession?>(null) }
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()) { granted ->
@@ -183,7 +188,9 @@ private fun TimeTallyApp(refreshVersion: Int) {
                         notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                     }
                 }, onAddProject = { add = "Project" },
-                    onEditTask = { taskToEdit = it }, onEditProject = { projectToEdit = it })
+                    onEditTask = { taskToEdit = it }, onEditProject = { projectToEdit = it },
+                    onDeleteTask = { deleteTarget = DeleteTarget.Task(it) },
+                    onDeleteProject = { deleteTarget = DeleteTarget.Project(it) })
                 Tab.Timeline -> TimelineScreen(data) { edit = it }
                 Tab.Reports -> ReportsScreen(data) { edit = it }
                 Tab.Settings -> SettingsScreen(data,
@@ -218,6 +225,35 @@ private fun TimeTallyApp(refreshVersion: Int) {
         change { store.updateProject(project.id, name, color) }
         projectToEdit = null
     } }
+    deleteTarget?.let { target ->
+        val taskIds = when (target) {
+            is DeleteTarget.Task -> setOf(target.task.id)
+            is DeleteTarget.Project -> data.tasks.filter { it.projectId == target.project.id }.map { it.id }.toSet()
+        }
+        val sessions = data.sessions.count { it.taskId in taskIds }
+        val running = data.running?.taskId in taskIds
+        val name = when (target) {
+            is DeleteTarget.Task -> target.task.name
+            is DeleteTarget.Project -> target.project.name
+        }
+        val details = when (target) {
+            is DeleteTarget.Task -> "This will permanently delete $sessions saved session(s)."
+            is DeleteTarget.Project -> "This will permanently delete ${taskIds.size} task(s) and $sessions saved session(s)."
+        }
+        AlertDialog(onDismissRequest = { deleteTarget = null },
+            title = { Text("Delete $name?") },
+            text = { Text(details + if (running) " The running timer will stop and its current time will be discarded." else "") },
+            confirmButton = { TextButton(onClick = {
+                change {
+                    when (target) {
+                        is DeleteTarget.Task -> store.deleteTask(target.task.id)
+                        is DeleteTarget.Project -> store.deleteProject(target.project.id)
+                    }
+                }
+                deleteTarget = null
+            }) { Text("Delete", color = orange) } },
+            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Cancel") } })
+    }
     edit?.let { session -> EditDialog(session, data.tasks, { edit = null },
         { changed -> change {
             if (changed.id < 0) store.addSession(changed.taskId, changed.startMillis,
@@ -229,33 +265,47 @@ private fun TimeTallyApp(refreshVersion: Int) {
 
 @Composable
 private fun TasksScreen(data: WorkSnapshot, now: Long, onToggle: (Long) -> Unit, onAddProject: () -> Unit,
-    onEditTask: (WorkTask) -> Unit, onEditProject: (Project) -> Unit) {
+    onEditTask: (WorkTask) -> Unit, onEditProject: (Project) -> Unit,
+    onDeleteTask: (WorkTask) -> Unit, onDeleteProject: (Project) -> Unit) {
     var expanded by remember { mutableStateOf(setOf<Long>()) }
     LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
         item { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("ALL TASKS", color = muted, fontSize = 11.sp)
+            Text(" · Swipe left to delete", color = muted, fontSize = 11.sp)
             Spacer(Modifier.weight(1f)); TextButton(onClick = onAddProject) { Text("+ Project") }
         } }
-        items(data.tasks.filter { it.projectId == null }, key = { "task-${it.id}" }) {
-            TaskRow(it, data, now, onToggle, onEditTask)
+        items(data.tasks.filter { it.projectId == null }, key = { "task-${it.id}" }) { task ->
+            SwipeDeleteRow(onDelete = { onDeleteTask(task) }) {
+                TaskRow(task, data, now, onToggle, onEditTask)
+            }
         }
         items(data.projects, key = { "project-${it.id}" }) { project ->
             val children = data.tasks.filter { it.projectId == project.id }
             Column {
-                Row(Modifier.fillMaxWidth().clickable {
-                    expanded = if (project.id in expanded) expanded - project.id else expanded + project.id
-                }.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("■", color = Color(project.color), fontSize = 20.sp)
-                    Spacer(Modifier.width(12.dp)); Text(project.name)
-                    Spacer(Modifier.weight(1f))
-                    Text(timerDuration(children.sumOf { tracked(it.id, data, now) }), color = muted)
-                    Text(if (project.id in expanded) "  ▾" else "  ›", color = muted)
-                    IconButton(onClick = { onEditProject(project) }) {
-                        Text("✎", color = muted, fontSize = 18.sp)
+                SwipeDeleteRow(onDelete = { onDeleteProject(project) }) {
+                    Row(Modifier.fillMaxWidth().clickable {
+                        expanded = if (project.id in expanded) expanded - project.id else expanded + project.id
+                    }.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("■", color = Color(project.color), fontSize = 20.sp)
+                        Spacer(Modifier.width(12.dp)); Text(project.name)
+                        Spacer(Modifier.weight(1f))
+                        Text(timerDuration(children.sumOf { tracked(it.id, data, now) }), color = muted)
+                        Text(if (project.id in expanded) "  ▾" else "  ›", color = muted)
+                        IconButton(onClick = { onEditProject(project) }) {
+                            Text("✎", color = muted, fontSize = 18.sp)
+                        }
                     }
                 }
-                if (project.id in expanded) children.forEach { task ->
-                    Box(Modifier.padding(start = 18.dp)) { TaskRow(task, data, now, onToggle, onEditTask) }
+                if (project.id in expanded) {
+                    children.forEach { task ->
+                        key(task.id) {
+                            Box(Modifier.padding(start = 18.dp)) {
+                                SwipeDeleteRow(onDelete = { onDeleteTask(task) }) {
+                                    TaskRow(task, data, now, onToggle, onEditTask)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -263,6 +313,25 @@ private fun TasksScreen(data: WorkSnapshot, now: Long, onToggle: (Long) -> Unit,
             Text("Add a task or project to begin tracking.", color = muted, modifier = Modifier.padding(top = 28.dp))
         }
     }
+}
+
+@Composable
+private fun SwipeDeleteRow(onDelete: () -> Unit, content: @Composable () -> Unit) {
+    val state = rememberSwipeToDismissBoxState()
+    LaunchedEffect(state.settledValue) {
+        if (state.settledValue == SwipeToDismissBoxValue.EndToStart) {
+            onDelete()
+            state.snapTo(SwipeToDismissBoxValue.Settled)
+        }
+    }
+    SwipeToDismissBox(state = state, enableDismissFromStartToEnd = false,
+        backgroundContent = {
+            Box(Modifier.fillMaxSize().padding(vertical = 4.dp)
+                .background(Color(0xFF87373C), RoundedCornerShape(10.dp))
+                .padding(end = 20.dp), contentAlignment = Alignment.CenterEnd) {
+                Text("Delete", color = Color.White, fontWeight = FontWeight.SemiBold)
+            }
+        }, content = { content() })
 }
 
 @Composable

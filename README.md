@@ -21,6 +21,7 @@ On this development machine, `local.properties` points to the SDK used by the ea
 ## Current scope
 
 - Create and edit projects and tasks with a color and hourly rate. Existing sessions retain their saved hourly rate when a task's rate changes.
+- Swipe left on a task or project in Tasks to delete it after confirmation. Deleting a project also deletes its tasks and their saved sessions; any affected running timer stops.
 - Start one timer. Stopping it or starting a different task saves the completed session. The running timer survives app restarts.
 - While a timer runs, Android shows a silent ongoing notification with the task name, live elapsed time and a Stop action. Android 16.1+ can promote it to a Live Update status chip when the system allows it. On Android 13+, grant notification permission when prompted on the first timer start.
 - Review sessions in Timeline and Reports. Edit their task, description, start, end and billing status, or delete them.

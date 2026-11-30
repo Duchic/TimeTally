@@ -96,6 +96,22 @@ class TimeStore(context: Context, dbName: String = "timetally.db") :
         check(changed == 1)
     }
 
+    fun deleteTask(id: Long) = transaction { db ->
+        val args = arrayOf(id.toString())
+        db.delete("running_timer", "task_id = ?", args)
+        db.delete("sessions", "task_id = ?", args)
+        check(db.delete("tasks", "id = ?", args) == 1) { "Task no longer exists" }
+    }
+
+    fun deleteProject(id: Long) = transaction { db ->
+        val args = arrayOf(id.toString())
+        val children = "task_id IN (SELECT id FROM tasks WHERE project_id = ?)"
+        db.delete("running_timer", children, args)
+        db.delete("sessions", children, args)
+        db.delete("tasks", "project_id = ?", args)
+        check(db.delete("projects", "id = ?", args) == 1) { "Project no longer exists" }
+    }
+
     fun start(taskId: Long, atMillis: Long) = transaction { db ->
         finishRunning(db, atMillis)
         db.insertOrThrow("running_timer", null, ContentValues().apply {

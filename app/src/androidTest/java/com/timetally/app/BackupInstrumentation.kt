@@ -65,6 +65,20 @@ Line two"""".trimIndent()
                     val repeated = store.importTimemator(csv)
                     check(repeated.newSessions == 0 && repeated.duplicates == 2)
                     check(store.snapshot() == imported)
+
+                    store.addTask("Standalone", null, -1, 0)
+                    val standaloneId = store.snapshot().tasks.first { it.name == "Standalone" }.id
+                    store.addSession(standaloneId, 1_700_000_400_000, 1_700_000_460_000,
+                        "Temporary", BillingStatus.Unbilled)
+                    store.start(standaloneId, System.currentTimeMillis())
+                    store.deleteTask(standaloneId)
+                    check(store.snapshot() == imported)
+
+                    store.start(taskId, System.currentTimeMillis())
+                    store.deleteProject(projectId)
+                    val afterProjectDelete = store.snapshot()
+                    check(afterProjectDelete.projects.isEmpty() && afterProjectDelete.tasks.isEmpty())
+                    check(afterProjectDelete.sessions.isEmpty() && afterProjectDelete.running == null)
                     }
                     if (testContext.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
                         PackageManager.PERMISSION_GRANTED) {
@@ -87,7 +101,7 @@ Line two"""".trimIndent()
                         }
                     }
                 } finally { testContext.deleteDatabase(testDatabase) }
-                "Backup, Timemator import and timer notification checks passed"
+                "Backup, Timemator import and deletion checks passed"
             } catch (e: Throwable) {
                 result.putString("error", e.stackTraceToString())
                 finish(Activity.RESULT_CANCELED, result)
