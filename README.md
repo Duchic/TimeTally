@@ -8,6 +8,12 @@ Open this folder in Android Studio, let Gradle sync, then run the `app` configur
 
 ## Current scope
 
-The four screens use sample data. Navigation, project expansion, report period selection, project drill-down and billing status display are present. Timer persistence, editing, exports and the database are the next development milestone.
+- Create projects and tasks with a color and hourly rate.
+- Start one timer. Stopping it or starting a different task saves the completed session. The running timer survives app restarts.
+- Review sessions in Timeline and Reports. Edit their task, description, start, end and billing status, or delete them.
+- Switch Reports between Day, Week, Month and Year, browse periods, filter groups and drill down from a project to its tasks. Totals and chart bars come from saved sessions.
+- All data stays on the device in SQLite. A session saves the task's hourly rate at the time it was recorded.
+
+Next: manual session entry, task/project editing, report export and sharing, backups, and Android device testing.
 
 The HTML design explorations remain in `design/` for reference.

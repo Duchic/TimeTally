@@ -1,0 +1,126 @@
+package com.timetally.app
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+
+data class Project(val id: Long, val name: String, val color: Int)
+data class WorkTask(val id: Long, val projectId: Long?, val name: String, val color: Int, val hourlyRateCents: Long)
+enum class BillingStatus { Unbilled, Billed, Paid }
+data class WorkSession(
+    val id: Long,
+    val taskId: Long,
+    val startMillis: Long,
+    val endMillis: Long,
+    val description: String,
+    val billingStatus: BillingStatus,
+    val hourlyRateCents: Long,
+)
+data class RunningTimer(val taskId: Long, val startMillis: Long)
+data class WorkSnapshot(
+    val projects: List<Project> = emptyList(),
+    val tasks: List<WorkTask> = emptyList(),
+    val sessions: List<WorkSession> = emptyList(),
+    val running: RunningTimer? = null,
+)
+
+/** All writes are transactions. Only one timer may exist at a time. */
+class TimeStore(context: Context) : SQLiteOpenHelper(context, "timetally.db", null, 1) {
+    override fun onConfigure(db: SQLiteDatabase) { db.setForeignKeyConstraintsEnabled(true) }
+
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE projects (id INTEGER PRIMARY KEY, name TEXT NOT NULL, color INTEGER NOT NULL)")
+        db.execSQL("CREATE TABLE tasks (id INTEGER PRIMARY KEY, project_id INTEGER REFERENCES projects(id), name TEXT NOT NULL, color INTEGER NOT NULL, hourly_rate_cents INTEGER NOT NULL CHECK(hourly_rate_cents >= 0))")
+        db.execSQL("CREATE TABLE sessions (id INTEGER PRIMARY KEY, task_id INTEGER NOT NULL REFERENCES tasks(id), start_millis INTEGER NOT NULL, end_millis INTEGER NOT NULL CHECK(end_millis > start_millis), description TEXT NOT NULL DEFAULT '', billing_status TEXT NOT NULL CHECK(billing_status IN ('Unbilled','Billed','Paid')), hourly_rate_cents INTEGER NOT NULL CHECK(hourly_rate_cents >= 0))")
+        db.execSQL("CREATE INDEX sessions_start ON sessions(start_millis)")
+        db.execSQL("CREATE INDEX sessions_task ON sessions(task_id)")
+        db.execSQL("CREATE TABLE running_timer (slot INTEGER PRIMARY KEY CHECK(slot = 1), task_id INTEGER NOT NULL REFERENCES tasks(id), start_millis INTEGER NOT NULL)")
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        error("No database migration is defined for $oldVersion → $newVersion")
+    }
+
+    fun snapshot(): WorkSnapshot {
+        val db = readableDatabase
+        val projects = mutableListOf<Project>()
+        db.rawQuery("SELECT id, name, color FROM projects ORDER BY name COLLATE NOCASE", null).use { c ->
+            while (c.moveToNext()) projects += Project(c.getLong(0), c.getString(1), c.getInt(2))
+        }
+        val tasks = mutableListOf<WorkTask>()
+        db.rawQuery("SELECT id, project_id, name, color, hourly_rate_cents FROM tasks ORDER BY name COLLATE NOCASE", null).use { c ->
+            while (c.moveToNext()) tasks += WorkTask(c.getLong(0), if (c.isNull(1)) null else c.getLong(1), c.getString(2), c.getInt(3), c.getLong(4))
+        }
+        val sessions = mutableListOf<WorkSession>()
+        db.rawQuery("SELECT id, task_id, start_millis, end_millis, description, billing_status, hourly_rate_cents FROM sessions ORDER BY start_millis DESC", null).use { c ->
+            while (c.moveToNext()) sessions += WorkSession(c.getLong(0), c.getLong(1), c.getLong(2), c.getLong(3), c.getString(4), BillingStatus.valueOf(c.getString(5)), c.getLong(6))
+        }
+        val running = db.rawQuery("SELECT task_id, start_millis FROM running_timer WHERE slot = 1", null).use { c ->
+            if (c.moveToFirst()) RunningTimer(c.getLong(0), c.getLong(1)) else null
+        }
+        return WorkSnapshot(projects, tasks, sessions, running)
+    }
+
+    fun addProject(name: String, color: Int) {
+        require(name.isNotBlank())
+        writableDatabase.insertOrThrow("projects", null, ContentValues().apply {
+            put("name", name.trim()); put("color", color)
+        })
+    }
+
+    fun addTask(name: String, projectId: Long?, color: Int, hourlyRateCents: Long) {
+        require(name.isNotBlank() && hourlyRateCents >= 0)
+        writableDatabase.insertOrThrow("tasks", null, ContentValues().apply {
+            put("name", name.trim()); put("project_id", projectId); put("color", color)
+            put("hourly_rate_cents", hourlyRateCents)
+        })
+    }
+
+    fun start(taskId: Long, atMillis: Long) = transaction { db ->
+        finishRunning(db, atMillis)
+        db.insertOrThrow("running_timer", null, ContentValues().apply {
+            put("slot", 1); put("task_id", taskId); put("start_millis", atMillis)
+        })
+    }
+
+    fun stop(atMillis: Long) = transaction { db -> finishRunning(db, atMillis) }
+
+    private fun finishRunning(db: SQLiteDatabase, atMillis: Long) {
+        db.rawQuery("SELECT task_id, start_millis FROM running_timer WHERE slot = 1", null).use { c ->
+            if (!c.moveToFirst()) return@use
+            val taskId = c.getLong(0)
+            val start = c.getLong(1)
+            if (atMillis > start) {
+                val rate = db.rawQuery("SELECT hourly_rate_cents FROM tasks WHERE id = ?", arrayOf(taskId.toString())).use { rateCursor ->
+                    check(rateCursor.moveToFirst()); rateCursor.getLong(0)
+                }
+                db.insertOrThrow("sessions", null, ContentValues().apply {
+                    put("task_id", taskId); put("start_millis", start); put("end_millis", atMillis)
+                    put("description", ""); put("billing_status", BillingStatus.Unbilled.name)
+                    put("hourly_rate_cents", rate)
+                })
+            }
+        }
+        db.delete("running_timer", "slot = 1", null)
+    }
+
+    fun updateSession(session: WorkSession) {
+        require(session.endMillis > session.startMillis)
+        val count = writableDatabase.update("sessions", ContentValues().apply {
+            put("task_id", session.taskId); put("start_millis", session.startMillis)
+            put("end_millis", session.endMillis); put("description", session.description)
+            put("billing_status", session.billingStatus.name)
+            put("hourly_rate_cents", session.hourlyRateCents)
+        }, "id = ?", arrayOf(session.id.toString()))
+        check(count == 1)
+    }
+
+    fun deleteSession(id: Long) { writableDatabase.delete("sessions", "id = ?", arrayOf(id.toString())) }
+
+    private inline fun transaction(block: (SQLiteDatabase) -> Unit) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try { block(db); db.setTransactionSuccessful() } finally { db.endTransaction() }
+    }
+}

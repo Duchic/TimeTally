@@ -5,48 +5,16 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Assessment
-import androidx.compose.material.icons.filled.CalendarToday
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -54,421 +22,477 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.time.*
+import java.time.format.DateTimeFormatter
+import java.time.temporal.TemporalAdjusters
+import java.util.Locale
 
-private val Background = Color(0xFF141517)
-private val Panel = Color(0xFF292A2E)
-private val Accent = Color(0xFF5CDDD9)
-private val Orange = Color(0xFFFF981C)
-private val Purple = Color(0xFFC64BEB)
-private val Blue = Color(0xFF369AF6)
-private val Green = Color(0xFF77D397)
-private val Muted = Color(0xFFADB0B8)
-
+private val bg = Color(0xFF141517)
+private val panel = Color(0xFF292A2E)
+private val accent = Color(0xFF5CDDD9)
+private val orange = Color(0xFFFF981C)
+private val purple = Color(0xFFC64BEB)
+private val blue = Color(0xFF369AF6)
+private val green = Color(0xFF77D397)
+private val muted = Color(0xFFADB0B8)
+private val palette = listOf(blue, orange, purple, green, accent)
 private enum class Tab { Tasks, Timeline, Reports, Settings }
 private enum class Period { Day, Week, Month, Year }
-private enum class BillingStatus { Unbilled, Billed, Paid }
-private data class Task(val id: Int, val name: String, val project: String?, val color: Color)
-private data class Session(
-    val taskId: Int,
-    val date: String,
-    val start: String,
-    val end: String,
-    val minutes: Int,
-    val description: String,
-    val billing: BillingStatus,
-)
-
-private val sampleTasks = listOf(
-    Task(1, "Side Project", null, Accent),
-    Task(2, "Website Design", null, Blue),
-    Task(3, "Learn Coding", null, Purple),
-    Task(4, "Email Marketing", null, Green),
-    Task(5, "UI Design", "Client Work", Blue),
-    Task(6, "Development", "Client Work", Orange),
-    Task(7, "Client Meeting", "Client Work", Green),
-    Task(8, "Article Draft", "Writing", Purple),
-)
-private val sampleSessions = listOf(
-    Session(5, "MONDAY, NOVEMBER 30", "09:00", "10:30", 90, "Homepage layout and responsive states", BillingStatus.Unbilled),
-    Session(7, "MONDAY, NOVEMBER 30", "10:45", "11:30", 45, "Review of the first design round", BillingStatus.Billed),
-    Session(8, "MONDAY, NOVEMBER 30", "11:45", "12:45", 60, "Draft introduction and outline", BillingStatus.Paid),
-    Session(6, "TUESDAY, NOVEMBER 24", "09:00", "12:00", 180, "Build reusable components", BillingStatus.Billed),
-    Session(5, "THURSDAY, MARCH 12", "09:00", "14:00", 300, "First design direction", BillingStatus.Paid),
-    Session(6, "FRIDAY, MARCH 13", "09:00", "15:30", 390, "Implement the landing page", BillingStatus.Paid),
-    Session(8, "THURSDAY, JANUARY 15", "09:00", "10:00", 60, "Article outline", BillingStatus.Paid),
-    Session(5, "WEDNESDAY, APRIL 8", "09:00", "13:00", 240, "Mobile layouts", BillingStatus.Paid),
-    Session(2, "THURSDAY, MAY 14", "09:00", "10:30", 90, "Visual exploration", BillingStatus.Paid),
-    Session(8, "TUESDAY, JUNE 16", "09:00", "10:00", 60, "Write project case study", BillingStatus.Billed),
-    Session(6, "FRIDAY, AUGUST 21", "09:00", "11:30", 150, "Accessibility updates", BillingStatus.Billed),
-)
+private val editFormat = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+private val clockFormat = DateTimeFormatter.ofPattern("HH:mm")
+private val dayFormat = DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.ENGLISH)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent {
-            MaterialTheme(colorScheme = darkColorScheme(
-                background = Background,
-                surface = Background,
-                surfaceContainer = Panel,
-                primary = Accent,
-                onPrimary = Background,
-            )) { TimeTallyApp() }
-        }
+        setContent { MaterialTheme(colorScheme = darkColorScheme(
+            background = bg, surface = bg, surfaceContainer = panel, primary = accent, onPrimary = bg,
+        )) { TimeTallyApp() } }
     }
 }
 
 @Composable
 private fun TimeTallyApp() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val store = remember { TimeStore(context.applicationContext) }
+    DisposableEffect(store) { onDispose { store.close() } }
+    val scope = rememberCoroutineScope()
+    val mutex = remember { Mutex() }
+    var data by remember { mutableStateOf(WorkSnapshot()) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
     var tab by remember { mutableStateOf(Tab.Tasks) }
-    var activeTask by remember { mutableStateOf<Int?>(null) }
-    Scaffold(
-        containerColor = Background,
-        topBar = {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column {
-                    Text("TIMETALLY", color = Muted, fontSize = 11.sp)
-                    Text(tab.name, fontSize = 29.sp, fontWeight = FontWeight.Bold)
-                }
-                Icon(Icons.Default.Timer, contentDescription = null, tint = Accent)
-            }
-        },
-        bottomBar = {
-            Column {
-                if (activeTask != null) {
-                    val task = sampleTasks.first { it.id == activeTask }
-                    Row(
-                        Modifier.fillMaxWidth().background(Accent).padding(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(onClick = { activeTask = null }) {
-                            Icon(Icons.Default.Pause, "Stop timer", tint = Background)
-                        }
-                        Text(task.name, color = Background, fontWeight = FontWeight.SemiBold)
-                        Spacer(Modifier.weight(1f))
-                        Text("TRACKING", color = Background, fontSize = 11.sp)
-                    }
-                }
-                NavigationBar(containerColor = Panel) {
-                    Tab.entries.forEach { item ->
-                        NavigationBarItem(
-                            selected = tab == item,
-                            onClick = { tab = item },
-                            icon = {
-                                Icon(
-                                    when (item) {
-                                        Tab.Tasks -> Icons.Default.PlayArrow
-                                        Tab.Timeline -> Icons.Default.CalendarToday
-                                        Tab.Reports -> Icons.Default.Assessment
-                                        Tab.Settings -> Icons.Default.Settings
-                                    }, item.name,
-                                )
-                            },
-                            label = { Text(item.name) },
-                        )
-                    }
-                }
-            }
-        },
-    ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
-            when (tab) {
-                Tab.Tasks -> TasksScreen(activeTask) { activeTask = if (activeTask == it) null else it }
-                Tab.Timeline -> TimelineScreen()
-                Tab.Reports -> ReportsScreen()
-                Tab.Settings -> SettingsScreen()
-            }
+    var add by remember { mutableStateOf<String?>(null) }
+    var edit by remember { mutableStateOf<WorkSession?>(null) }
+    val now by produceState(System.currentTimeMillis()) {
+        while (true) { value = System.currentTimeMillis(); delay(1_000) }
+    }
+    LaunchedEffect(store) {
+        try { data = withContext(Dispatchers.IO) { store.snapshot() } }
+        catch (e: Exception) { error = e.message ?: "Could not open data" }
+        finally { loading = false }
+    }
+    fun change(action: () -> Unit) {
+        scope.launch {
+            try {
+                mutex.withLock { data = withContext(Dispatchers.IO) { action(); store.snapshot() } }
+                error = null
+            } catch (e: Exception) { error = e.message ?: "Could not save" }
         }
     }
-}
-
-@Composable
-private fun TasksScreen(activeTask: Int?, onToggle: (Int) -> Unit) {
-    var expanded by remember { mutableStateOf(setOf<String>()) }
-    LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
-        item { Text("ALL TASKS", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(vertical = 10.dp)) }
-        items(sampleTasks.filter { it.project == null }) { task -> TaskRow(task, activeTask == task.id, onToggle) }
-        item { Spacer(Modifier.height(16.dp)) }
-        for (project in listOf("Client Work", "Writing")) {
-            item {
-                val minutes = sampleSessions.filter { session -> sampleTasks.first { it.id == session.taskId }.project == project }.sumOf { it.minutes }
-                Row(
-                    Modifier.fillMaxWidth().clickable {
-                        expanded = if (project in expanded) expanded - project else expanded + project
-                    }.padding(vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Default.Folder, contentDescription = null, tint = if (project == "Writing") Purple else Orange)
-                    Spacer(Modifier.width(12.dp))
-                    Text(project, fontWeight = FontWeight.SemiBold)
+    Scaffold(containerColor = bg, topBar = {
+        Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("TIMETALLY", color = muted, fontSize = 11.sp)
+                Text(tab.name, fontSize = 29.sp, fontWeight = FontWeight.Bold)
+            }
+            if (tab == Tab.Tasks) IconButton(onClick = { add = "Task" }) { Icon(Icons.Default.Add, "Add task", tint = blue) }
+        }
+    }, bottomBar = {
+        Column {
+            data.running?.let { running ->
+                Row(Modifier.fillMaxWidth().background(accent).padding(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { change { store.stop(System.currentTimeMillis()) } }) {
+                        Icon(Icons.Default.Pause, "Stop timer", tint = bg)
+                    }
+                    Text(data.tasks.firstOrNull { it.id == running.taskId }?.name ?: "Task", color = bg)
                     Spacer(Modifier.weight(1f))
-                    Text(formatMinutes(minutes), color = Muted, fontSize = 12.sp)
-                    Text(if (project in expanded) "  ▾" else "  ›", color = Muted)
+                    Text(timerDuration((now - running.startMillis).coerceAtLeast(0)), color = bg,
+                        modifier = Modifier.padding(end = 12.dp))
                 }
             }
-            if (project in expanded) {
-                items(sampleTasks.filter { it.project == project }) { task ->
-                    Box(Modifier.padding(start = 18.dp)) { TaskRow(task, activeTask == task.id, onToggle) }
+            NavigationBar(containerColor = panel) {
+                Tab.entries.forEach { item -> NavigationBarItem(tab == item, { tab = item },
+                    icon = { Icon(when (item) {
+                        Tab.Tasks -> Icons.Default.PlayArrow; Tab.Timeline -> Icons.Default.CalendarToday
+                        Tab.Reports -> Icons.Default.Assessment; Tab.Settings -> Icons.Default.Settings
+                    }, item.name) }, label = { Text(item.name) }) }
+            }
+        }
+    }) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding)) {
+            if (loading) Text("Loading…", Modifier.padding(20.dp))
+            else when (tab) {
+                Tab.Tasks -> TasksScreen(data, now, onToggle = { id -> change {
+                    if (data.running?.taskId == id) store.stop(System.currentTimeMillis())
+                    else store.start(id, System.currentTimeMillis())
+                } }, onAddProject = { add = "Project" })
+                Tab.Timeline -> TimelineScreen(data) { edit = it }
+                Tab.Reports -> ReportsScreen(data) { edit = it }
+                Tab.Settings -> SettingsScreen(data)
+            }
+        }
+    }
+    error?.let { message -> AlertDialog(onDismissRequest = { error = null },
+        title = { Text("Error") }, text = { Text(message) },
+        confirmButton = { TextButton(onClick = { error = null }) { Text("OK") } }) }
+    add?.let { mode -> AddDialog(mode, data.projects, { add = null }) { name, project, rate, color ->
+        change { if (mode == "Project") store.addProject(name, color)
+            else store.addTask(name, project, color, rate) }
+        add = null
+    } }
+    edit?.let { session -> EditDialog(session, data.tasks, { edit = null },
+        { changed -> change { store.updateSession(changed) }; edit = null },
+        { change { store.deleteSession(session.id) }; edit = null }) }
+}
+
+@Composable
+private fun TasksScreen(data: WorkSnapshot, now: Long, onToggle: (Long) -> Unit, onAddProject: () -> Unit) {
+    var expanded by remember { mutableStateOf(setOf<Long>()) }
+    LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
+        item { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("ALL TASKS", color = muted, fontSize = 11.sp)
+            Spacer(Modifier.weight(1f)); TextButton(onClick = onAddProject) { Text("+ Project") }
+        } }
+        items(data.tasks.filter { it.projectId == null }, key = { "task-${it.id}" }) { TaskRow(it, data, now, onToggle) }
+        items(data.projects, key = { "project-${it.id}" }) { project ->
+            val children = data.tasks.filter { it.projectId == project.id }
+            Column {
+                Row(Modifier.fillMaxWidth().clickable {
+                    expanded = if (project.id in expanded) expanded - project.id else expanded + project.id
+                }.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Folder, null, tint = Color(project.color))
+                    Spacer(Modifier.width(12.dp)); Text(project.name)
+                    Spacer(Modifier.weight(1f))
+                    Text(duration(children.sumOf { tracked(it.id, data, now) }), color = muted)
+                    Text(if (project.id in expanded) "  ▾" else "  ›", color = muted)
+                }
+                if (project.id in expanded) children.forEach { task ->
+                    Box(Modifier.padding(start = 18.dp)) { TaskRow(task, data, now, onToggle) }
                 }
             }
+        }
+        if (data.tasks.isEmpty() && data.projects.isEmpty()) item {
+            Text("Add a task or project to begin tracking.", color = muted, modifier = Modifier.padding(top = 28.dp))
         }
     }
 }
 
 @Composable
-private fun TaskRow(task: Task, active: Boolean, onToggle: (Int) -> Unit) {
-    val minutes = sampleSessions.filter { it.taskId == task.id }.sumOf { it.minutes }
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp)
-            .background(if (active) Accent else Panel, RoundedCornerShape(10.dp))
-            .padding(end = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(onClick = { onToggle(task.id) }) {
-            Icon(if (active) Icons.Default.Pause else Icons.Default.PlayArrow,
-                if (active) "Stop ${task.name}" else "Start ${task.name}",
-                tint = if (active) Background else task.color)
-        }
-        Text(task.name, color = if (active) Background else Color.White, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.weight(1f))
-        Text(formatMinutes(minutes), color = if (active) Background else Muted, fontSize = 12.sp)
+private fun TaskRow(task: WorkTask, data: WorkSnapshot, now: Long, onToggle: (Long) -> Unit) {
+    val active = data.running?.taskId == task.id
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)
+        .background(if (active) accent else panel, RoundedCornerShape(10.dp)).padding(end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = { onToggle(task.id) }) { Icon(
+            if (active) Icons.Default.Pause else Icons.Default.PlayArrow,
+            if (active) "Stop ${task.name}" else "Start ${task.name}",
+            tint = if (active) bg else Color(task.color)) }
+        Text(task.name, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            color = if (active) bg else Color.White)
+        Text(duration(tracked(task.id, data, now)), color = if (active) bg else muted, fontSize = 12.sp)
     }
 }
 
 @Composable
-private fun TimelineScreen() {
-    val today = sampleSessions.filter { it.date == "MONDAY, NOVEMBER 30" }
+private fun TimelineScreen(data: WorkSnapshot, onEdit: (WorkSession) -> Unit) {
+    var date by remember { mutableStateOf(LocalDate.now()) }
+    val sessions = data.sessions.filter { localDate(it.startMillis) == date }.sortedBy { it.startMillis }
     LazyColumn(contentPadding = PaddingValues(16.dp)) {
-        item { Text("Monday, November 30", color = Muted) }
-        item { Spacer(Modifier.height(20.dp)) }
-        items(today) { session ->
-            val task = sampleTasks.first { it.id == session.taskId }
-            Row(Modifier.fillMaxWidth().height((session.minutes / 2).coerceAtLeast(64).dp)) {
-                Text(session.start, color = Muted, fontSize = 11.sp, modifier = Modifier.width(52.dp))
-                Card(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                    colors = CardDefaults.cardColors(containerColor = Panel),
-                ) {
-                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(4.dp, 42.dp).background(task.color))
-                        Spacer(Modifier.width(10.dp))
-                        Column {
-                            Text(task.name, color = task.color, fontWeight = FontWeight.SemiBold)
-                            Text("${session.start}–${session.end} · ${session.description}",
-                                maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 12.sp)
-                        }
+        item { PeriodPicker(date.format(dayFormat), { date = date.minusDays(1) }, { date = date.plusDays(1) }) }
+        items(sessions, key = { it.id }) { session ->
+            val task = data.tasks.firstOrNull { it.id == session.taskId } ?: return@items
+            Row(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                Text(time(session.startMillis), color = muted, fontSize = 11.sp, modifier = Modifier.width(52.dp))
+                Row(Modifier.fillMaxWidth().background(panel, RoundedCornerShape(10.dp))
+                    .clickable { onEdit(session) }.padding(12.dp)) {
+                    Box(Modifier.size(4.dp, 46.dp).background(Color(task.color)))
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        Text(task.name, color = Color(task.color), fontWeight = FontWeight.SemiBold)
+                        Text("${time(session.startMillis)}–${time(session.endMillis)} · ${session.description.ifBlank { "No description" }}",
+                            maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 12.sp)
                     }
                 }
             }
         }
+        if (sessions.isEmpty()) item { Text("No sessions on this day.", color = muted) }
     }
 }
 
 @Composable
-private fun ReportsScreen() {
+private fun ReportsScreen(data: WorkSnapshot, onEdit: (WorkSession) -> Unit) {
     var period by remember { mutableStateOf(Period.Year) }
-    var project by remember { mutableStateOf<String?>(null) }
-    var selectedTask by remember { mutableStateOf<Int?>(null) }
-    var included by remember { mutableStateOf(setOf("Client Work", "Writing", "Standalone tasks")) }
-    val visible = sampleSessions.filter { session ->
-        val task = sampleTasks.first { it.id == session.taskId }
-        val group = task.project ?: "Standalone tasks"
-        (project == null || task.project == project) &&
-            (selectedTask == null || task.id == selectedTask) &&
-            (project != null || group in included) &&
-            (period != Period.Day || session.date == "MONDAY, NOVEMBER 30") &&
-            (period != Period.Week || session.date == "MONDAY, NOVEMBER 30") &&
-            (period != Period.Month || session.date == "MONDAY, NOVEMBER 30" || session.date == "TUESDAY, NOVEMBER 24")
+    var anchor by remember { mutableStateOf(LocalDate.now()) }
+    var projectId by remember { mutableStateOf<Long?>(null) }
+    var taskId by remember { mutableStateOf<Long?>(null) }
+    var excluded by remember { mutableStateOf(setOf<String>()) }
+    val start = periodStart(anchor, period)
+    val end = periodEnd(start, period)
+    val from = start.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    val until = end.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    val base = data.sessions.filter { session ->
+        val task = data.tasks.firstOrNull { it.id == session.taskId }
+        task != null && session.startMillis < until && session.endMillis > from &&
+            (projectId == null || task.projectId == projectId) && (taskId == null || task.id == taskId)
     }
-    val groups = if (project == null) listOf("Client Work", "Writing", "Standalone tasks")
-        else sampleTasks.filter { it.project == project }.map { it.name }
-
-    LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Period.entries.forEach { option ->
-                    FilterChip(
-                        selected = period == option,
-                        onClick = { period = option },
-                        label = { Text(option.name) },
-                    )
+    fun key(task: WorkTask): String = if (projectId != null) "task-${task.id}"
+        else task.projectId?.let { "project-$it" } ?: "task-${task.id}"
+    val groups = if (projectId != null) data.tasks.filter { it.projectId == projectId }.map { "task-${it.id}" to it.name }
+        else data.projects.map { "project-${it.id}" to it.name } +
+            data.tasks.filter { it.projectId == null }.map { "task-${it.id}" to it.name }
+    val visible = base.filter { key(data.tasks.first { task -> task.id == it.taskId }) !in excluded }
+        .sortedByDescending { it.startMillis }
+    val total = visible.sumOf { overlap(it, from, until) }
+    val title = when (period) {
+        Period.Day -> start.toString()
+        Period.Week -> "$start – ${end.minusDays(1)}"
+        Period.Month -> start.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH))
+        Period.Year -> start.year.toString()
+    }
+    LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
+        item { Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Period.entries.forEach { option -> FilterChip(period == option, onClick = {
+                period = option; excluded = emptySet()
+            }, label = { Text(option.name) }) }
+        } }
+        item { PeriodPicker(title, { anchor = shift(anchor, period, -1) }, { anchor = shift(anchor, period, 1) }) }
+        if (projectId != null || taskId != null) item { Text(
+            "All tasks & projects  ›  ${data.projects.firstOrNull { it.id == projectId }?.name.orEmpty()}" +
+                (taskId?.let { id -> data.tasks.firstOrNull { it.id == id }?.name?.let { "  ›  $it" } } ?: ""),
+            color = blue, modifier = Modifier.clickable {
+                projectId = null; taskId = null; excluded = emptySet()
+            }.padding(vertical = 8.dp)) }
+        item { Row(Modifier.fillMaxWidth().padding(vertical = 18.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            Metric("Time Tracked", duration(total))
+            Metric(if (period == Period.Year) "Monthly Avg." else "Sessions",
+                if (period == Period.Year) duration(total / 12) else visible.size.toString())
+        } }
+        item { ReportChart(visible, data, groups, start, end, period, projectId) }
+        item { Text(if (projectId == null) "BY TASKS AND PROJECTS" else "BY TASKS",
+            color = muted, fontSize = 12.sp, modifier = Modifier.padding(top = 20.dp, bottom = 10.dp)) }
+        items(groups, key = { it.first }) { (groupKey, name) ->
+            val color = groupColor(groupKey, data)
+            val amount = base.filter { key(data.tasks.first { task -> task.id == it.taskId }) == groupKey }
+                .sumOf { overlap(it, from, until) }
+            Row(Modifier.fillMaxWidth().padding(bottom = 5.dp).background(panel, RoundedCornerShape(10.dp))
+                .padding(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { excluded = if (groupKey in excluded) excluded - groupKey else excluded + groupKey }) {
+                    Icon(Icons.Default.CheckCircle, "Filter $name", tint = if (groupKey in excluded) muted else color)
                 }
-            }
-        }
-        item {
-            Text(if (period == Period.Year) "2026" else "November 2026",
-                modifier = Modifier.padding(vertical = 14.dp), fontSize = 20.sp)
-        }
-        if (project != null) {
-            item {
-                Text("All tasks & projects  ›  $project${selectedTask?.let { "  ›  ${sampleTasks.first { t -> t.id == it }.name}" } ?: ""}",
-                    color = Blue, modifier = Modifier.clickable { project = null; selectedTask = null }.padding(vertical = 8.dp))
-            }
-        }
-        item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Column {
-                    Text("Time Tracked", color = Muted, fontSize = 12.sp)
-                    Text(formatMinutes(visible.sumOf { it.minutes }), fontSize = 28.sp)
-                }
-                Column {
-                    Text(if (period == Period.Year) "Monthly Avg." else "Daily Avg.", color = Muted, fontSize = 12.sp)
-                    Text(formatMinutes(visible.sumOf { it.minutes } / if (period == Period.Year) 12 else 1), fontSize = 28.sp)
-                }
-            }
-        }
-        item { ReportChart(period, visible, project) }
-        item {
-            Text(if (project == null) "BY TASKS AND PROJECTS" else "BY TASKS",
-                color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 14.dp, bottom = 8.dp))
-        }
-        items(groups) { group ->
-            val groupSessions = if (project == null) visible.filter { sampleTasks.first { t -> t.id == it.taskId }.project == group ||
-                (group == "Standalone tasks" && sampleTasks.first { t -> t.id == it.taskId }.project == null) }
-                else visible.filter { sampleTasks.first { t -> t.id == it.taskId }.name == group }
-            val color = when (group) { "Client Work" -> Orange; "Writing" -> Purple; "Standalone tasks" -> Blue
-                else -> sampleTasks.first { it.name == group }.color }
-            Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(8.dp)).padding(8.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                if (project == null) {
-                    Switch(checked = group in included, onCheckedChange = {
-                        included = if (it) included + group else included - group
-                    }, modifier = Modifier.size(44.dp, 28.dp))
-                } else {
-                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = color)
-                }
-                Spacer(Modifier.width(8.dp))
                 Row(Modifier.weight(1f).clickable {
-                    if (project == null && group != "Standalone tasks") project = group
-                    else if (project != null) selectedTask = sampleTasks.first { it.name == group }.id
+                    if (groupKey.startsWith("project-")) {
+                        projectId = groupKey.removePrefix("project-").toLong(); taskId = null
+                    }
+                    else taskId = groupKey.removePrefix("task-").toLong()
+                    excluded = emptySet()
                 }, verticalAlignment = Alignment.CenterVertically) {
-                    Text(group, modifier = Modifier.weight(1f))
-                    Text(formatMinutes(groupSessions.sumOf { it.minutes }), color = color)
-                    Text("  ›", color = Muted)
+                    Text(name, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(duration(amount), color = color); Text("  ›", color = muted)
                 }
             }
-            Spacer(Modifier.height(4.dp))
         }
-        item { Text("Sessions", fontSize = 22.sp, fontWeight = FontWeight.Bold,
+        item { Text("Sessions", fontSize = 23.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(top = 28.dp, bottom = 8.dp)) }
-        var lastDate = ""
-        visible.sortedByDescending { sessionSortKey(it) }.forEach { session ->
-            if (session.date != lastDate) {
-                item { Text(session.date, color = Muted, fontSize = 11.sp,
+        var lastDay: LocalDate? = null
+        visible.forEach { session ->
+            val day = localDate(session.startMillis)
+            if (day != lastDay) {
+                item { Text(day.format(dayFormat).uppercase(Locale.ENGLISH), color = muted, fontSize = 11.sp,
                     modifier = Modifier.padding(top = 16.dp, bottom = 7.dp)) }
-                lastDate = session.date
+                lastDay = day
             }
-            item { SessionRow(session) }
+            item(key = "session-${session.id}") {
+                data.tasks.firstOrNull { it.id == session.taskId }?.let { SessionRow(session, it, onEdit) }
+            }
         }
-        if (visible.isEmpty()) item { Text("No sessions in this period.", color = Muted) }
+        if (visible.isEmpty()) item { Text("No sessions in this period.", color = muted) }
     }
 }
 
 @Composable
-private fun ReportChart(period: Period, sessions: List<Session>, project: String?) {
-    val labels = when (period) {
-        Period.Year -> listOf("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
-        Period.Month -> listOf("1", "5", "10", "15", "20", "25", "30")
-        Period.Week -> listOf("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
-        Period.Day -> listOf("00", "04", "08", "12", "16", "20")
-    }
-    val categories = if (project == null) listOf("Client Work", "Writing", "Standalone tasks")
-        else sampleTasks.filter { it.project == project }.map { it.name }
-    val bucketMinutes = labels.mapIndexed { index, label ->
-        categories.map { category ->
-            sessions.filter { session ->
-                val task = sampleTasks.first { it.id == session.taskId }
-                val belongs = if (project == null) (task.project ?: "Standalone tasks") == category
-                    else task.name == category
-                val inBucket = when (period) {
-                    Period.Year -> session.date.contains(label, ignoreCase = true)
-                    Period.Month -> ((session.date.substringAfterLast(" ").toIntOrNull() ?: 0) - 1) / 5 == index
-                    Period.Week -> session.date.startsWith(label, ignoreCase = true)
-                    Period.Day -> (session.start.substringBefore(":").toIntOrNull() ?: 0) / 4 == index
-                }
-                belongs && inBucket
-            }.sumOf { it.minutes }
+private fun ReportChart(sessions: List<WorkSession>, data: WorkSnapshot,
+    groups: List<Pair<String, String>>, start: LocalDate, end: LocalDate, period: Period, projectId: Long?) {
+    val buckets = mutableListOf<Pair<LocalDateTime, LocalDateTime>>()
+    var cursor = start.atStartOfDay()
+    while (cursor < end.atStartOfDay()) {
+        val next = when (period) {
+            Period.Day -> cursor.plusHours(1)
+            Period.Week, Period.Month -> cursor.plusDays(1)
+            Period.Year -> cursor.plusMonths(1)
         }
+        buckets += cursor to next; cursor = next
     }
-    val maximum = bucketMinutes.maxOfOrNull { it.sum() }?.coerceAtLeast(1) ?: 1
-    Row(Modifier.fillMaxWidth().height(215.dp).padding(top = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.Bottom) {
-        labels.forEachIndexed { index, label ->
+    val zone = ZoneId.systemDefault()
+    val values = buckets.map { (begin, finish) -> groups.map { (groupKey, _) ->
+        sessions.filter { session ->
+            val task = data.tasks.firstOrNull { it.id == session.taskId }
+            task != null && groupKey == (if (projectId != null) "task-${task.id}"
+                else task.projectId?.let { "project-$it" } ?: "task-${task.id}")
+        }.sumOf { overlap(it, begin.atZone(zone).toInstant().toEpochMilli(),
+            finish.atZone(zone).toInstant().toEpochMilli()) }
+    } }
+    val max = values.maxOfOrNull { it.sum() }?.coerceAtLeast(1) ?: 1
+    Row(Modifier.fillMaxWidth().height(190.dp), horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.Bottom) {
+        buckets.forEachIndexed { index, (begin, _) ->
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Bottom) {
-                Column(Modifier.fillMaxWidth(0.78f), verticalArrangement = Arrangement.Bottom) {
-                    bucketMinutes[index].forEachIndexed { groupIndex, minutes ->
-                        if (minutes > 0) {
-                            val color = if (project == null) when (categories[groupIndex]) {
-                                "Client Work" -> Orange
-                                "Writing" -> Purple
-                                else -> Blue
-                            } else sampleTasks.first { it.name == categories[groupIndex] }.color
-                            Box(Modifier.fillMaxWidth()
-                                .height((minutes.toFloat() / maximum * 160).coerceAtLeast(3f).dp)
-                                .background(color))
-                        }
-                    }
+                Column(Modifier.fillMaxWidth(0.8f)) {
+                    values[index].forEachIndexed { groupIndex, ms -> if (ms > 0) Box(
+                        Modifier.fillMaxWidth().height((ms.toFloat() / max * 150).coerceAtLeast(2f).dp)
+                            .background(groupColor(groups[groupIndex].first, data))) }
                 }
                 Spacer(Modifier.height(5.dp))
-                Text(label, fontSize = 9.sp, color = Muted, maxLines = 1)
+                Text(when (period) {
+                    Period.Day -> if (index % 6 == 0) "%02d".format(index) else ""
+                    Period.Week -> begin.dayOfWeek.name.take(2)
+                    Period.Month -> if (index % 5 == 0) begin.dayOfMonth.toString() else ""
+                    Period.Year -> begin.month.name.take(1)
+                }, color = muted, fontSize = 9.sp)
             }
         }
     }
 }
 
 @Composable
-private fun SessionRow(session: Session) {
-    val task = sampleTasks.first { it.id == session.taskId }
-    val statusColor = when (session.billing) {
-        BillingStatus.Unbilled -> Muted
-        BillingStatus.Billed -> Orange
-        BillingStatus.Paid -> Green
+private fun SessionRow(session: WorkSession, task: WorkTask, onEdit: (WorkSession) -> Unit) {
+    val statusColor = when (session.billingStatus) {
+        BillingStatus.Unbilled -> muted; BillingStatus.Billed -> orange; BillingStatus.Paid -> green
     }
-    Row(Modifier.fillMaxWidth().padding(bottom = 6.dp).background(Panel, RoundedCornerShape(14.dp))
-        .padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column {
-            Text(session.start, color = Muted, fontSize = 11.sp)
-            Text(session.end, color = Muted, fontSize = 11.sp)
-        }
-        Spacer(Modifier.width(10.dp))
-        Box(Modifier.size(3.dp, 45.dp).background(task.color))
+    Row(Modifier.fillMaxWidth().padding(bottom = 6.dp).background(panel, RoundedCornerShape(14.dp))
+        .clickable { onEdit(session) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column { Text(time(session.startMillis), color = muted, fontSize = 11.sp)
+            Text(time(session.endMillis), color = muted, fontSize = 11.sp) }
+        Spacer(Modifier.width(9.dp)); Box(Modifier.size(3.dp, 45.dp).background(Color(task.color)))
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(task.name, color = task.color, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            Text(session.description, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp)
+            Text(task.name, color = Color(task.color), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text(session.description.ifBlank { "No description" }, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, fontSize = 13.sp)
         }
-        Icon(Icons.Default.CheckCircle, contentDescription = session.billing.name,
-            tint = statusColor, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(formatMinutes(session.minutes), fontWeight = FontWeight.SemiBold)
+        Icon(Icons.Default.CheckCircle, session.billingStatus.name, tint = statusColor, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(7.dp)); Text(duration(session.endMillis - session.startMillis))
     }
 }
 
 @Composable
-private fun SettingsScreen() {
-    Column(Modifier.fillMaxSize().padding(20.dp)) {
-        Text("Language", color = Muted)
-        Text("English", fontSize = 18.sp)
-        HorizontalDivider(Modifier.padding(vertical = 18.dp))
-        Text("Currency", color = Muted)
-        Text("CZK", fontSize = 18.sp)
-        HorizontalDivider(Modifier.padding(vertical = 18.dp))
-        Text("Default billing status", color = Muted)
+private fun AddDialog(mode: String, projects: List<Project>, dismiss: () -> Unit,
+    save: (String, Long?, Long, Int) -> Unit) {
+    var name by remember(mode) { mutableStateOf("") }
+    var rate by remember(mode) { mutableStateOf("0") }
+    var projectId by remember(mode) { mutableStateOf<Long?>(null) }
+    var color by remember(mode) { mutableStateOf(palette.first()) }
+    AlertDialog(onDismissRequest = dismiss, title = { Text("New $mode") }, text = { Column(
+        Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())) {
+        OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
+        if (mode == "Task") {
+            Text("Project", color = muted, modifier = Modifier.padding(top = 12.dp))
+            FilterChip(projectId == null, onClick = { projectId = null }, label = { Text("None") })
+            projects.forEach { project -> FilterChip(projectId == project.id,
+                onClick = { projectId = project.id }, label = { Text(project.name) }) }
+            OutlinedTextField(rate, { rate = it.filter(Char::isDigit) },
+                label = { Text("Hourly rate (CZK)") }, singleLine = true)
+        }
+        Text("Color", color = muted, modifier = Modifier.padding(top = 12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            palette.forEach { choice -> Box(Modifier.size(36.dp)
+                .background(choice, RoundedCornerShape(18.dp)).clickable { color = choice }) }
+        }
+    } }, confirmButton = { TextButton(enabled = name.isNotBlank() &&
+        (mode != "Task" || (rate.toLongOrNull()?.let { it <= Long.MAX_VALUE / 100 } == true)),
+        onClick = { save(name, projectId, (rate.toLongOrNull() ?: 0) * 100, color.toArgb()) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } })
+}
+
+@Composable
+private fun EditDialog(session: WorkSession, tasks: List<WorkTask>, dismiss: () -> Unit,
+    save: (WorkSession) -> Unit, delete: () -> Unit) {
+    var taskId by remember(session.id) { mutableStateOf(session.taskId) }
+    var note by remember(session.id) { mutableStateOf(session.description) }
+    var start by remember(session.id) { mutableStateOf(dateTime(session.startMillis)) }
+    var end by remember(session.id) { mutableStateOf(dateTime(session.endMillis)) }
+    var billing by remember(session.id) { mutableStateOf(session.billingStatus) }
+    val startMs = parseDateTime(start); val endMs = parseDateTime(end)
+    AlertDialog(onDismissRequest = dismiss, title = { Text("Edit session") }, text = { Column(
+        Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState())) {
+        Text("Task", color = muted)
+        tasks.forEach { task -> FilterChip(taskId == task.id, onClick = { taskId = task.id },
+            label = { Text(task.name) }) }
+        OutlinedTextField(note, { note = it }, label = { Text("Description") })
+        OutlinedTextField(start, { start = it }, label = { Text("Start · yyyy-MM-dd HH:mm") },
+            isError = startMs == null)
+        OutlinedTextField(end, { end = it }, label = { Text("End · yyyy-MM-dd HH:mm") },
+            isError = endMs == null || (startMs != null && endMs <= startMs))
+        Text("Billing status", color = muted, modifier = Modifier.padding(top = 12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            BillingStatus.entries.forEach { status -> FilterChip(billing == status,
+                onClick = { billing = status }, label = { Text(status.name) }) }
+        }
+        Text("Saved rate: ${session.hourlyRateCents / 100} CZK / hour", color = muted, fontSize = 12.sp)
+    } }, confirmButton = { TextButton(enabled = startMs != null && endMs != null && endMs > startMs,
+        onClick = { save(session.copy(taskId = taskId, startMillis = startMs!!,
+            endMillis = endMs!!, description = note, billingStatus = billing,
+            hourlyRateCents = if (taskId == session.taskId) session.hourlyRateCents
+                else tasks.first { it.id == taskId }.hourlyRateCents)) }) { Text("Save") } },
+        dismissButton = { Row { TextButton(onClick = delete) { Text("Delete", color = orange) }
+            TextButton(onClick = dismiss) { Text("Cancel") } } })
+}
+
+@Composable
+private fun SettingsScreen(data: WorkSnapshot) {
+    Column(Modifier.padding(20.dp)) {
+        Text("Language", color = muted); Text("English", fontSize = 18.sp)
+        Spacer(Modifier.height(22.dp)); Text("Currency", color = muted); Text("CZK", fontSize = 18.sp)
+        Spacer(Modifier.height(22.dp)); Text("Default billing status", color = muted)
         Text("Unbilled", fontSize = 18.sp)
+        Spacer(Modifier.height(22.dp)); Text("Local data", color = muted)
+        Text("${data.projects.size} projects · ${data.tasks.size} tasks · ${data.sessions.size} sessions")
     }
 }
 
-private fun formatMinutes(minutes: Int): String = "%d:%02d".format(minutes / 60, minutes % 60)
-
-private fun sessionSortKey(session: Session): Int {
-    val months = listOf("JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE",
-        "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER")
-    val month = months.indexOfFirst { session.date.contains(it) }
-    val day = session.date.substringAfterLast(" ").toIntOrNull() ?: 0
-    return (month + 1) * 100_000 + day * 1_000 + session.start.substringBefore(":").toInt() * 60 +
-        session.start.substringAfter(":").toInt()
+@Composable private fun Metric(label: String, value: String) {
+    Column { Text(label, color = muted, fontSize = 12.sp); Text(value, fontSize = 27.sp) }
 }
+@Composable private fun PeriodPicker(title: String, previous: () -> Unit, next: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween) {
+        IconButton(onClick = previous) { Icon(Icons.Default.ChevronLeft, "Previous period") }
+        Text(title, fontWeight = FontWeight.SemiBold)
+        IconButton(onClick = next) { Icon(Icons.Default.ChevronRight, "Next period") }
+    }
+}
+private fun localDate(ms: Long): LocalDate = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalDate()
+private fun time(ms: Long): String = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).format(clockFormat)
+private fun dateTime(ms: Long): String = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).format(editFormat)
+private fun parseDateTime(s: String): Long? = try {
+    LocalDateTime.parse(s, editFormat).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+} catch (_: Exception) { null }
+private fun duration(ms: Long): String {
+    val m = ms.coerceAtLeast(0) / 60_000
+    return "%d:%02d".format(Locale.ENGLISH, m / 60, m % 60)
+}
+private fun timerDuration(ms: Long): String {
+    val seconds = ms.coerceAtLeast(0) / 1_000
+    return "%02d:%02d:%02d".format(Locale.ENGLISH, seconds / 3600, seconds / 60 % 60, seconds % 60)
+}
+private fun tracked(id: Long, data: WorkSnapshot, now: Long): Long =
+    data.sessions.filter { it.taskId == id }.sumOf { it.endMillis - it.startMillis } +
+        if (data.running?.taskId == id) (now - data.running.startMillis).coerceAtLeast(0) else 0
+private fun overlap(s: WorkSession, from: Long, until: Long): Long =
+    (minOf(s.endMillis, until) - maxOf(s.startMillis, from)).coerceAtLeast(0)
+private fun periodStart(d: LocalDate, p: Period): LocalDate = when (p) {
+    Period.Day -> d; Period.Week -> d.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+    Period.Month -> d.withDayOfMonth(1); Period.Year -> d.withDayOfYear(1)
+}
+private fun periodEnd(d: LocalDate, p: Period): LocalDate = when (p) {
+    Period.Day -> d.plusDays(1); Period.Week -> d.plusWeeks(1)
+    Period.Month -> d.plusMonths(1); Period.Year -> d.plusYears(1)
+}
+private fun shift(d: LocalDate, p: Period, n: Long): LocalDate = when (p) {
+    Period.Day -> d.plusDays(n); Period.Week -> d.plusWeeks(n)
+    Period.Month -> d.plusMonths(n); Period.Year -> d.plusYears(n)
+}
+private fun groupColor(key: String, data: WorkSnapshot): Color =
+    if (key.startsWith("project-")) data.projects.firstOrNull { it.id == key.removePrefix("project-").toLong() }
+        ?.let { Color(it.color) } ?: muted
+    else data.tasks.firstOrNull { it.id == key.removePrefix("task-").toLong() }
+        ?.let { Color(it.color) } ?: muted
+private fun Color.toArgb(): Int = android.graphics.Color.argb(
+    (alpha * 255).toInt(), (red * 255).toInt(), (green * 255).toInt(), (blue * 255).toInt())
