@@ -18,6 +18,16 @@ class BackupInstrumentation : Instrumentation() {
         super.onCreate(arguments)
         Thread {
             val result = Bundle()
+            if (arguments?.getString("mode") == "liveUpdate") {
+                try {
+                    probeLiveUpdate(targetContext, result)
+                    finish(-1, result)
+                } catch (error: Exception) {
+                    result.putString("error", error.toString())
+                    finish(0, result)
+                }
+                return@Thread
+            }
             val status = try {
                 val testContext = targetContext
                 verifyOrderingMigration(testContext)
@@ -129,8 +139,15 @@ Line two"""".trimIndent()
                         val userSnapshot = TimeStore(testContext).use { it.snapshot() }
                         try {
                             TimerNotification.sync(testContext, running)
-                            val notification = notificationManager.activeNotifications
+                            var notification = notificationManager.activeNotifications
                                 .firstOrNull { it.id == 1 }?.notification
+                            repeat(20) {
+                                if (notification == null) {
+                                    Thread.sleep(100)
+                                    notification = notificationManager.activeNotifications
+                                        .firstOrNull { it.id == 1 }?.notification
+                                }
+                            }
                             check(notification != null)
                             check(notification.flags and Notification.FLAG_ONGOING_EVENT != 0)
                             check(notification.`when` == running.running!!.startMillis)

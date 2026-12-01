@@ -4,11 +4,13 @@ import android.os.Bundle
 import android.os.Build
 import android.Manifest
 import android.content.BroadcastReceiver
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.ClipData
 import android.content.pm.PackageManager
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
@@ -16,6 +18,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.rememberScrollState
@@ -30,7 +33,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -333,8 +340,10 @@ private fun TasksScreen(data: WorkSnapshot, now: Long, onToggle: (Long) -> Unit,
                         expanded = if (project.id in expanded) expanded - project.id else expanded + project.id
                     }, onLongClick = { onMenuProject(project) }).padding(vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Text("■", color = Color(project.color), fontSize = 20.sp)
-                        Spacer(Modifier.width(12.dp)); Text(project.name)
+                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                            FolderGlyph(Color(project.color))
+                        }
+                        Spacer(Modifier.width(8.dp)); Text(project.name)
                         Spacer(Modifier.weight(1f))
                         Text(timerDuration(children.sumOf { tracked(it.id, data, now) }), color = muted)
                         Text(if (project.id in expanded) "  ▾" else "  ›", color = muted)
@@ -375,11 +384,48 @@ private fun TaskRow(task: WorkTask, data: WorkSnapshot, now: Long, onToggle: (Lo
         .padding(end = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-            Text(if (active) "Ⅱ" else "▶", color = if (active) bg else Color(task.color), fontSize = 18.sp)
+            TimerGlyph(active, if (active) bg else Color(task.color))
         }
         Text(task.name, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
             color = if (active) bg else Color.White)
         Text(timerDuration(tracked(task.id, data, now)), color = if (active) bg else muted, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun FolderGlyph(color: Color) {
+    Canvas(Modifier.size(width = 34.dp, height = 30.dp)) {
+        val radius = 3.dp.toPx()
+        drawRoundRect(color, topLeft = Offset(0f, size.height * 0.1f),
+            size = Size(size.width * 0.48f, size.height * 0.42f),
+            cornerRadius = CornerRadius(radius))
+        drawRoundRect(color, topLeft = Offset(0f, size.height * 0.31f),
+            size = Size(size.width, size.height * 0.62f),
+            cornerRadius = CornerRadius(radius))
+    }
+}
+
+@Composable
+private fun TimerGlyph(active: Boolean, color: Color) {
+    Canvas(Modifier.size(30.dp)) {
+        if (active) {
+            val barWidth = size.width * 0.22f
+            val barHeight = size.height * 0.8f
+            val top = size.height * 0.1f
+            val radius = 2.dp.toPx()
+            drawRoundRect(color, topLeft = Offset(size.width * 0.2f, top),
+                size = Size(barWidth, barHeight), cornerRadius = CornerRadius(radius))
+            drawRoundRect(color, topLeft = Offset(size.width * 0.58f, top),
+                size = Size(barWidth, barHeight), cornerRadius = CornerRadius(radius))
+        } else {
+            val triangle = Path().apply {
+                moveTo(size.width * 0.15f, size.height * 0.06f)
+                lineTo(size.width * 0.92f, size.height * 0.5f)
+                lineTo(size.width * 0.15f, size.height * 0.94f)
+                close()
+            }
+            drawPath(triangle, color)
+        }
     }
 }
 
@@ -768,6 +814,23 @@ private fun SettingsScreen(data: WorkSnapshot, onRestore: suspend (TimeBackup) -
         Spacer(Modifier.height(22.dp)); Text("Currency", color = muted); Text("CZK", fontSize = 18.sp)
         Spacer(Modifier.height(22.dp)); Text("Default billing status", color = muted)
         Text("Unbilled", fontSize = 18.sp)
+        if (Build.VERSION.SDK_INT >= 36) {
+            Spacer(Modifier.height(22.dp))
+            Text("Live timer updates", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            Text("A running timer can appear in live notifications and Samsung Now Bar. " +
+                "On Samsung, enable TimeTally in Settings > Lock screen and AOD > Now bar > Live notifications.",
+                color = muted)
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(onClick = {
+                val promotion = Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                try { context.startActivity(promotion) }
+                catch (_: ActivityNotFoundException) {
+                    context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+                }
+            }) { Text("Live notification settings") }
+        }
         Spacer(Modifier.height(22.dp)); Text("Local data", color = muted)
         Text(listOf(countLabel(data.projects.size, "project"), countLabel(data.tasks.size, "task"),
             countLabel(data.sessions.size, "session")).joinToString(" · "))

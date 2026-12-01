@@ -64,10 +64,17 @@ object TimerNotification {
             .addAction(Notification.Action.Builder(
                 Icon.createWithResource(context, R.drawable.ic_timer_notification), "Stop", stop,
             ).build())
-        // Android 16.1+ may promote an eligible ongoing notification to a status chip.
+        task?.let { builder.setColor(it.color) }
+        // Samsung Now Bar uses Android Live Updates when the device allows promotion.
         if (Build.VERSION.SDK_INT >= 36) {
             builder.addExtras(android.os.Bundle().apply {
-                putBoolean("android.requestPromotedOngoing", true)
+                val key = if (Build.VERSION.SDK_INT >= 37) {
+                    Notification.EXTRA_REQUEST_PROMOTED_ONGOING
+                } else {
+                    // This constant was added in API 36.1, after the base API 36 SDK.
+                    "android.requestPromotedOngoing"
+                }
+                putBoolean(key, true)
             })
         }
         manager.notify(NOTIFICATION_ID, builder.build())
