@@ -817,8 +817,10 @@ private fun SettingsScreen(data: WorkSnapshot, onRestore: suspend (TimeBackup) -
         if (Build.VERSION.SDK_INT >= 36) {
             Spacer(Modifier.height(22.dp))
             Text("Live timer updates", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-            Text("A running timer can appear in live notifications and Samsung Now Bar. " +
-                "On Samsung, enable TimeTally in Settings > Lock screen and AOD > Now bar > Live notifications.",
+            Text("Running timers use Android Live Updates. Samsung Now Bar may list only selected apps. " +
+                "If TimeTally is missing from Now bar > Live notifications, the Developer options > " +
+                "More settings > Apps > Live notifications for all apps switch may help. " +
+                "That switch affects other apps too.",
                 color = muted)
             Spacer(Modifier.height(10.dp))
             OutlinedButton(onClick = {
@@ -829,7 +831,7 @@ private fun SettingsScreen(data: WorkSnapshot, onRestore: suspend (TimeBackup) -
                     context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                         .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
                 }
-            }) { Text("Live notification settings") }
+            }) { Text("TimeTally notification settings") }
         }
         Spacer(Modifier.height(22.dp)); Text("Local data", color = muted)
         Text(listOf(countLabel(data.projects.size, "project"), countLabel(data.tasks.size, "task"),
